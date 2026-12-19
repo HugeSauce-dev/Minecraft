@@ -55,17 +55,25 @@ for (const asset of assets) {
   const prefix = `${asset.id}_1K-JPG`;
   const url = `https://ambientcg.com/get?file=${prefix}.zip`;
   console.log(`Downloading CC0 PBR set ${asset.id}...`);
-  const response = await fetch(url, { redirect: 'follow', headers: { 'user-agent': 'VoxelCraft asset builder/1.0' } });
-  if (!response.ok) throw new Error(`ambientCG download failed for ${asset.id}: HTTP ${response.status}`);
-  const zip = await response.arrayBuffer();
-  const entries = unzipEntries(zip);
-  const destination = join(outputRoot, asset.folder);
-  await rm(destination, { recursive: true, force: true });
-  await mkdir(destination, { recursive: true });
-  for (const [key, pattern] of Object.entries(mapNames)) {
-    const match = [...entries.entries()].find(([name]) => name.startsWith(prefix) && pattern.test(name));
-    if (!match && key !== 'ao') throw new Error(`Missing required ${key} map in ${asset.id} archive`);
-    if (match) await writeFile(join(destination, `${key}.jpg`), match[1]);
+  try {
+    const response = await fetch(url, {
+      redirect: 'follow',
+      headers: { 'user-agent': 'VoxelCraft asset builder/1.0' },
+      signal: AbortSignal.timeout(25000)
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const zip = await response.arrayBuffer();
+    const entries = unzipEntries(zip);
+    const destination = join(outputRoot, asset.folder);
+    await rm(destination, { recursive: true, force: true });
+    await mkdir(destination, { recursive: true });
+    for (const [key, pattern] of Object.entries(mapNames)) {
+      const match = [...entries.entries()].find(([name]) => name.startsWith(prefix) && pattern.test(name));
+      if (!match && key !== 'ao' && key !== 'opacity') throw new Error(`Missing required ${key} map in ${asset.id} archive`);
+      if (match) await writeFile(join(destination, `${key}.jpg`), match[1]);
+    }
+    console.log(`Installed ${asset.id}: ${[...entries.keys()].filter(name => name.startsWith(prefix)).join(', ')}`);
+  } catch (error) {
+    console.warn(`Could not download ${asset.id}: ${error.message}. Continuing with built-in procedural textures.`);
   }
-  console.log(`Installed ${asset.id}: ${[...entries.keys()].filter(name => name.startsWith(prefix)).join(', ')}`);
 }
