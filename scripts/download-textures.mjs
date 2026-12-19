@@ -46,8 +46,8 @@ const mapNames = {
   albedo: /_Color\.jpg$/i,
   normal: /_NormalGL\.jpg$/i,
   roughness: /_Roughness\.jpg$/i,
-  ao: /_AmbientOcclusion\\.jpg$/i,
-  opacity: /_Opacity\\.jpg$/i
+  ao: /_AmbientOcclusion\.jpg$/i,
+  opacity: /_Opacity\.jpg$/i
 };
 
 await mkdir(outputRoot, { recursive: true });
