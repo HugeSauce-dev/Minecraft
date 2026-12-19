@@ -96,13 +96,109 @@ function makeGroundTexture(kind) {
 }
 const grassTexture = makeGroundTexture('grass');
 grassTexture.repeat.set(24, 24);
+
 const dirtTexture = makeGroundTexture('dirt');
 dirtTexture.repeat.set(18, 2);
+
+// Procedural surface relief maps add real light response instead of relying on color alone.
+function makeHeightTexture(kind) {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const random = seededRandom(kind === 'grass' ? 0x81bada : 0x51ed);
+  ctx.fillStyle = '#858585';
+  ctx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 15000; i++) {
+    const v = Math.floor(75 + random() * 110);
+    ctx.fillStyle = `rgb(${v},${v},${v})`;
+    const r = 0.5 + random() * (kind === 'grass' ? 2.8 : 4.5);
+    ctx.beginPath();
+    ctx.ellipse(random() * size, random() * size, r, r * (0.5 + random()), random() * 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (kind === 'grass') {
+    for (let i = 0; i < 11000; i++) {
+      const x = random() * size, y = random() * size, h = 2 + random() * 12;
+      const v = Math.floor(115 + random() * 115);
+      ctx.strokeStyle = `rgb(${v},${v},${v})`;
+      ctx.lineWidth = 0.5 + random();
+      ctx.beginPath(); ctx.moveTo(x, y);
+      ctx.quadraticCurveTo(x + (random() - 0.5) * 5, y - h * 0.5, x + (random() - 0.5) * 7, y - h);
+      ctx.stroke();
+    }
+  } else {
+    for (let i = 0; i < 2400; i++) {
+      const x = random() * size, y = random() * size;
+      ctx.strokeStyle = random() > 0.5 ? '#555' : '#c0c0c0';
+      ctx.lineWidth = 0.5 + random() * 2;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + random() * 18, y + (random() - 0.5) * 3); ctx.stroke();
+    }
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.repeat.copy(kind === 'grass' ? grassTexture.repeat : dirtTexture.repeat);
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.generateMipmaps = true;
+  map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  return map;
+}
+const grassHeightMap = makeHeightTexture('grass');
+const dirtHeightMap = makeHeightTexture('dirt');
+
+function makeBarkTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256; canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#60402b'; ctx.fillRect(0, 0, 256, 512);
+  const random = seededRandom(0xb4a4);
+  for (let i = 0; i < 180; i++) {
+    const x = random() * 256;
+    ctx.strokeStyle = random() > 0.5 ? '#38271e' : '#8a6241';
+    ctx.globalAlpha = 0.18 + random() * 0.42;
+    ctx.lineWidth = 1 + random() * 5;
+    ctx.beginPath(); ctx.moveTo(x, 0);
+    ctx.bezierCurveTo(x + (random() - 0.5) * 24, 160, x + (random() - 0.5) * 24, 350, x + (random() - 0.5) * 18, 512);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(1, 2);
+  map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  return map;
+}
+const barkTexture = makeBarkTexture();
+
+function makeFoliageTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#456b32'; ctx.fillRect(0, 0, 256, 256);
+  const random = seededRandom(0x1eaf);
+  const palette = ['#31572b','#3f6b32','#527d3a','#648d43','#78994d','#8aa65a'];
+  for (let i = 0; i < 2600; i++) {
+    ctx.globalAlpha = 0.35 + random() * 0.55;
+    ctx.fillStyle = palette[Math.floor(random() * palette.length)];
+    const x = random() * 256, y = random() * 256, r = 1.5 + random() * 5;
+    ctx.beginPath(); ctx.ellipse(x, y, r * 1.3, r, random() * 3, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(2, 2);
+  map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  return map;
+}
+const foliageTexture = makeFoliageTexture();
+
 
 const groundBaseY = -3.2;
 const ground = new THREE.Mesh(
   new THREE.BoxGeometry(100, 6.4, 100),
-  new THREE.MeshLambertMaterial({ map: dirtTexture })
+  new THREE.MeshStandardMaterial({ map: dirtTexture, bumpMap: dirtHeightMap, bumpScale: 0.22, roughness: 1 })
 );
 ground.position.y = groundBaseY - 3.2;
 scene.add(ground);
@@ -154,7 +250,7 @@ terrainGeometry.computeVertexNormals();
 
 const terrain = new THREE.Mesh(
   terrainGeometry,
-  new THREE.MeshStandardMaterial({ map: grassTexture, vertexColors: true, roughness: 0.96 })
+  new THREE.MeshStandardMaterial({ map: grassTexture, bumpMap: grassHeightMap, bumpScale: 0.12, vertexColors: true, roughness: 1 })
 );
 terrain.receiveShadow = true;
 scene.add(terrain);
@@ -192,7 +288,7 @@ function makeTerrainWalls() {
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
-  const walls = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ map: dirtTexture, side: THREE.DoubleSide }));
+  const walls = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ map: dirtTexture, bumpMap: dirtHeightMap, bumpScale: 0.22, roughness: 1, side: THREE.DoubleSide }));
   scene.add(walls);
 }
 makeTerrainWalls();
@@ -230,7 +326,7 @@ scene.add(grassClumps);
 const stoneGeometry = new THREE.DodecahedronGeometry(0.22, 0);
 const stones = new THREE.InstancedMesh(
   stoneGeometry,
-  new THREE.MeshLambertMaterial({ color: 0x88877d, flatShading: true }),
+  new THREE.MeshStandardMaterial({ color: 0x88877d, roughness: 0.92, metalness: 0 }),
   58
 );
 let stoneCount = 0;
@@ -251,17 +347,17 @@ scene.add(stones);
 const treeCount = 34;
 const trunks = new THREE.InstancedMesh(
   new THREE.CylinderGeometry(0.13, 0.2, 2.35, 8),
-  new THREE.MeshStandardMaterial({ color: 0x68452e, roughness: 1 }),
+  new THREE.MeshStandardMaterial({ map: barkTexture, bumpMap: barkTexture, bumpScale: 0.08, roughness: 1 }),
   treeCount
 );
 const canopies = new THREE.InstancedMesh(
   new THREE.SphereGeometry(1.18, 10, 8),
-  new THREE.MeshStandardMaterial({ color: 0x4d7939, roughness: 1 }),
+  new THREE.MeshStandardMaterial({ map: foliageTexture, roughness: 1 }),
   treeCount
 );
 const canopyTops = new THREE.InstancedMesh(
   new THREE.SphereGeometry(0.78, 10, 8),
-  new THREE.MeshStandardMaterial({ color: 0x638d43, roughness: 1 }),
+  new THREE.MeshStandardMaterial({ map: foliageTexture, roughness: 1 }),
   treeCount
 );
 let treesPlaced = 0;
