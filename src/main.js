@@ -97,37 +97,152 @@ grassTexture.repeat.set(34, 34);
 const dirtTexture = makeGroundTexture('dirt');
 dirtTexture.repeat.set(30, 3);
 
+const groundBaseY = -3.2;
 const ground = new THREE.Mesh(
-  new THREE.BoxGeometry(100, 6, 100),
+  new THREE.BoxGeometry(100, 6.4, 100),
   new THREE.MeshLambertMaterial({ map: dirtTexture })
 );
-ground.position.y = -3;
-ground.receiveShadow = false;
+ground.position.y = groundBaseY - 3.2;
 scene.add(ground);
 
-const terrainGeometry = new THREE.PlaneGeometry(100, 100, 100, 100);
-terrainGeometry.rotateX(-Math.PI / 2);
-function terrainHeight(x, z) {
-  const broad = Math.sin(x * 0.075) * 0.62 + Math.cos(z * 0.068) * 0.48;
-  const rolling = Math.sin((x + z) * 0.12) * 0.2 + Math.cos((x - z) * 0.095) * 0.16;
-  const detail = Math.sin(x * 0.31) * Math.cos(z * 0.27) * 0.045;
-  return 1.9 + broad + rolling + detail;
+// Seeded, smooth value noise creates irregular hills without the repeating wave pattern.
+function hashGrid(x, z, seed = 0) {
+  let h = Math.imul(x, 374761393) + Math.imul(z, 668265263) + Math.imul(seed, 1442695041);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
 }
+function smoothNoise(x, z, seed) {
+  const ix = Math.floor(x);
+  const iz = Math.floor(z);
+  const fx = x - ix;
+  const fz = z - iz;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sz = fz * fz * (3 - 2 * fz);
+  const a = hashGrid(ix, iz, seed);
+  const b = hashGrid(ix + 1, iz, seed);
+  const c = hashGrid(ix, iz + 1, seed);
+  const d = hashGrid(ix + 1, iz + 1, seed);
+  const top = THREE.MathUtils.lerp(a, b, sx);
+  const bottom = THREE.MathUtils.lerp(c, d, sx);
+  return (THREE.MathUtils.lerp(top, bottom, sz) - 0.5) * 2;
+}
+function terrainHeight(x, z) {
+  const broad = smoothNoise(x * 0.018, z * 0.018, 11) * 0.95;
+  const hills = smoothNoise(x * 0.047, z * 0.047, 23) * 0.32;
+  const undulation = smoothNoise(x * 0.12, z * 0.12, 37) * 0.105;
+  const fine = smoothNoise(x * 0.28, z * 0.28, 51) * 0.025;
+  return 1.45 + broad + hills + undulation + fine;
+}
+
+const terrainGeometry = new THREE.PlaneGeometry(100, 100, 160, 160);
+terrainGeometry.rotateX(-Math.PI / 2);
 const positions = terrainGeometry.attributes.position;
+const terrainColors = [];
 for (let i = 0; i < positions.count; i++) {
   const x = positions.getX(i);
   const z = positions.getZ(i);
-  positions.setY(i, terrainHeight(x, z));
+  const height = terrainHeight(x, z);
+  positions.setY(i, height);
+  const elevationTint = THREE.MathUtils.clamp((height - 1.2) * 0.055, -0.055, 0.07);
+  terrainColors.push(0.96 + elevationTint, 0.98 + elevationTint * 0.65, 0.91 + elevationTint * 0.35);
 }
 positions.needsUpdate = true;
+terrainGeometry.setAttribute('color', new THREE.Float32BufferAttribute(terrainColors, 3));
 terrainGeometry.computeVertexNormals();
 
 const terrain = new THREE.Mesh(
   terrainGeometry,
-  new THREE.MeshLambertMaterial({ map: grassTexture })
+  new THREE.MeshLambertMaterial({ map: grassTexture, vertexColors: true })
 );
-terrain.position.y = 0;
 scene.add(terrain);
+
+// Close the terrain sides down to the soil base so the land is a solid, continuous chunk.
+function makeTerrainWalls() {
+  const vertices = [];
+  const uvs = [];
+  const indices = [];
+  const steps = 160;
+  const edgePoints = [];
+  for (let i = 0; i <= steps; i++) edgePoints.push(-50 + (100 * i) / steps);
+  const edges = [
+    edgePoints.map(v => [v, -50, 1, 0]),
+    edgePoints.map(v => [50, v, 0, 1]),
+    edgePoints.slice().reverse().map(v => [v, 50, -1, 0]),
+    edgePoints.slice().reverse().map(v => [-50, v, 0, -1])
+  ];
+  for (const edge of edges) {
+    for (let i = 0; i < edge.length; i++) {
+      const [x, z, nx, nz] = edge[i];
+      const top = terrainHeight(x, z);
+      const outward = 0.025;
+      vertices.push(x + nx * outward, top, z + nz * outward);
+      vertices.push(x + nx * outward, groundBaseY, z + nz * outward);
+      uvs.push(i / 8, 0, i / 8, (top - groundBaseY) / 3);
+      if (i < edge.length - 1) {
+        const k = (vertices.length / 3) - 2;
+        indices.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
+      }
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  const walls = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ map: dirtTexture, side: THREE.DoubleSide }));
+  scene.add(walls);
+}
+makeTerrainWalls();
+
+// Lightly scattered grass clumps and stones break up the empty, procedural surface.
+const randomMap = seededRandom(0x6d6170);
+const bladeGeometry = new THREE.BufferGeometry();
+bladeGeometry.setAttribute('position', new THREE.Float32BufferAttribute([
+  -0.055, 0, 0, 0.055, 0, 0, 0.005, 0.34, 0,
+  0, 0, -0.045, 0, 0, 0.045, 0.015, 0.29, 0,
+  -0.035, 0, 0.015, 0.045, 0, 0.015, 0.005, 0.25, -0.015
+], 3));
+bladeGeometry.computeVertexNormals();
+const grassClumps = new THREE.InstancedMesh(
+  bladeGeometry,
+  new THREE.MeshLambertMaterial({ color: 0x73964a, side: THREE.DoubleSide }),
+  520
+);
+const dummy = new THREE.Object3D();
+let grassCount = 0;
+for (let i = 0; i < 520; i++) {
+  const x = randomMap() * 92 - 46;
+  const z = randomMap() * 92 - 46;
+  if (Math.hypot(x, z) < 4) continue;
+  dummy.position.set(x, terrainHeight(x, z), z);
+  dummy.rotation.y = randomMap() * Math.PI * 2;
+  const scale = 0.55 + randomMap() * 0.9;
+  dummy.scale.setScalar(scale);
+  dummy.updateMatrix();
+  grassClumps.setMatrixAt(grassCount++, dummy.matrix);
+}
+grassClumps.count = grassCount;
+scene.add(grassClumps);
+
+const stoneGeometry = new THREE.DodecahedronGeometry(0.22, 0);
+const stones = new THREE.InstancedMesh(
+  stoneGeometry,
+  new THREE.MeshLambertMaterial({ color: 0x88877d, flatShading: true }),
+  58
+);
+let stoneCount = 0;
+for (let i = 0; i < 58; i++) {
+  const x = randomMap() * 92 - 46;
+  const z = randomMap() * 92 - 46;
+  if (Math.hypot(x, z) < 5) continue;
+  dummy.position.set(x, terrainHeight(x, z) + 0.08, z);
+  dummy.rotation.set(randomMap() * 0.6, randomMap() * Math.PI * 2, randomMap() * 0.35);
+  dummy.scale.set(0.55 + randomMap() * 1.2, 0.45 + randomMap() * 0.7, 0.5 + randomMap() * 1.1);
+  dummy.updateMatrix();
+  stones.setMatrixAt(stoneCount++, dummy.matrix);
+}
+stones.count = stoneCount;
+scene.add(stones);
 
 // Simple, readable block-style explorer.
 const player = new THREE.Group();
@@ -185,14 +300,6 @@ function stopJoystick(event) {
 }
 joystick.addEventListener('pointerup', stopJoystick);
 joystick.addEventListener('pointercancel', stopJoystick);
-
-// A narrow, dark soil edge makes the full 100 m boundary easy to read.
-const border = new THREE.LineSegments(
-  new THREE.EdgesGeometry(new THREE.BoxGeometry(100.15, 6.05, 100.15)),
-  new THREE.LineBasicMaterial({ color: 0x493627, transparent: true, opacity: 0.45 })
-);
-border.position.y = -3;
-scene.add(border);
 
 const target = new THREE.Vector3(0, 1.35, 0);
 let yaw = Math.PI;
