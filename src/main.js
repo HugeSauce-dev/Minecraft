@@ -3,22 +3,31 @@ import './style.css';
 
 const app = document.querySelector('#app');
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x9bc9e7);
-scene.fog = new THREE.Fog(0x9bc9e7, 115, 230);
+scene.background = new THREE.Color(0xb9d8ed);
+scene.fog = new THREE.Fog(0xb9d8ed, 95, 190);
 
 const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 260);
-const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'low-power' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'low-power' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.65));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 1.12;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.domElement.className = 'map-canvas';
 renderer.domElement.setAttribute('aria-label', 'Interactive 100 by 100 meter grassland map');
 app.prepend(renderer.domElement);
 
-scene.add(new THREE.HemisphereLight(0xe8f5ff, 0x66533c, 2.0));
-const sun = new THREE.DirectionalLight(0xfff0d5, 2.0);
+scene.add(new THREE.HemisphereLight(0xe8f5ff, 0x76634b, 1.65));
+const sun = new THREE.DirectionalLight(0xfff3dc, 2.6);
 sun.position.set(-45, 80, 35);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.camera.left = -65;
+sun.shadow.camera.right = 65;
+sun.shadow.camera.top = 65;
+sun.shadow.camera.bottom = -65;
+sun.shadow.bias = -0.00025;
 scene.add(sun);
 
 function seededRandom(seed) {
@@ -30,72 +39,65 @@ function seededRandom(seed) {
 }
 
 function makeGroundTexture(kind) {
-  const size = 128;
+  const size = 512;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d');
   const random = seededRandom(kind === 'grass' ? 0x51a55 : 0xd17a);
-  const grassPalette = ['#426f32', '#4c7c36', '#56863a', '#609044', '#6b9848', '#789f50', '#385f2c'];
-  const soilPalette = ['#503a2b', '#62432e', '#704b32', '#80583a', '#8a6545', '#68452f', '#99704c'];
-
-  // Fine, irregular color noise keeps the ground from looking like a flat repeating tile.
-  ctx.fillStyle = kind === 'grass' ? '#527f38' : '#705039';
+  const grassPalette = ['#385f2d','#426d32','#4b7837','#56843c','#628d43','#73994c','#829f55','#304f28'];
+  const soilPalette = ['#493326','#573b2a','#65442e','#765037','#805b40','#906849','#62432e','#a07855'];
+  ctx.fillStyle = kind === 'grass' ? '#527d39' : '#705039';
   ctx.fillRect(0, 0, size, size);
-  for (let i = 0; i < 2600; i++) {
-    const x = random() * size;
-    const y = random() * size;
-    const radius = kind === 'grass' ? 0.5 + random() * 2.1 : 0.7 + random() * 2.8;
-    ctx.globalAlpha = 0.16 + random() * 0.34;
-    ctx.fillStyle = (kind === 'grass' ? grassPalette : soilPalette)[Math.floor(random() * (kind === 'grass' ? grassPalette : soilPalette).length)];
+  // Dense multi-scale mottling gives the surface a natural, non-pixelated color variation.
+  for (let i = 0; i < 18000; i++) {
+    const x = random() * size, y = random() * size;
+    const r = kind === 'grass' ? 0.7 + random() * 4.2 : 0.8 + random() * 5.5;
+    const palette = kind === 'grass' ? grassPalette : soilPalette;
+    ctx.globalAlpha = 0.08 + random() * 0.2;
+    ctx.fillStyle = palette[Math.floor(random() * palette.length)];
     ctx.beginPath();
-    ctx.ellipse(x, y, radius * (0.7 + random()), radius, random() * Math.PI, 0, Math.PI * 2);
+    ctx.ellipse(x, y, r * (0.65 + random() * 1.2), r, random() * Math.PI, 0, Math.PI * 2);
     ctx.fill();
   }
-  ctx.globalAlpha = 1;
-
   if (kind === 'grass') {
-    // Small blade clusters and scattered dry grass give the surface a natural meadow look.
-    for (let i = 0; i < 520; i++) {
-      const x = random() * size;
-      const y = random() * size;
-      const height = 2 + random() * 6;
-      ctx.strokeStyle = random() > 0.18 ? (random() > 0.5 ? '#91ad58' : '#315d2b') : '#b19b58';
-      ctx.globalAlpha = 0.22 + random() * 0.42;
-      ctx.lineWidth = 0.55 + random() * 0.65;
+    // Fine, individually curved blades; varied lengths and greens avoid a blocky painted appearance.
+    for (let i = 0; i < 8500; i++) {
+      const x = random() * size, y = random() * size;
+      const h = 2 + random() * 13;
+      ctx.globalAlpha = 0.16 + random() * 0.32;
+      ctx.strokeStyle = random() > 0.16 ? grassPalette[Math.floor(random() * grassPalette.length)] : '#b6a66b';
+      ctx.lineWidth = 0.45 + random() * 1.05;
       ctx.beginPath();
       ctx.moveTo(x, y);
-      ctx.quadraticCurveTo(x + (random() - 0.5) * 3, y - height * 0.55, x + (random() - 0.5) * 5, y - height);
+      ctx.quadraticCurveTo(x + (random() - 0.5) * 5, y - h * 0.5, x + (random() - 0.5) * 8, y - h);
       ctx.stroke();
     }
   } else {
-    // Soil has darker organic flecks and subtle horizontal sediment marks.
-    for (let i = 0; i < 190; i++) {
-      const x = random() * size;
-      const y = random() * size;
-      ctx.globalAlpha = 0.18 + random() * 0.28;
-      ctx.strokeStyle = random() > 0.5 ? '#39291f' : '#b0835b';
-      ctx.lineWidth = 0.6 + random() * 1.2;
+    for (let i = 0; i < 1800; i++) {
+      const x = random() * size, y = random() * size;
+      ctx.globalAlpha = 0.12 + random() * 0.22;
+      ctx.strokeStyle = random() > 0.5 ? '#30231c' : '#b38a62';
+      ctx.lineWidth = 0.6 + random() * 1.7;
       ctx.beginPath();
       ctx.moveTo(x, y);
-      ctx.lineTo(x + 2 + random() * 12, y + (random() - 0.5) * 2);
+      ctx.lineTo(x + 3 + random() * 22, y + (random() - 0.5) * 4);
       ctx.stroke();
     }
   }
   ctx.globalAlpha = 1;
-
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
   texture.magFilter = THREE.LinearFilter;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.generateMipmaps = true;
-  texture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   return texture;
 }
 const grassTexture = makeGroundTexture('grass');
-grassTexture.repeat.set(34, 34);
+grassTexture.repeat.set(24, 24);
 const dirtTexture = makeGroundTexture('dirt');
-dirtTexture.repeat.set(30, 3);
+dirtTexture.repeat.set(18, 2);
 
 const groundBaseY = -3.2;
 const ground = new THREE.Mesh(
@@ -134,7 +136,7 @@ function terrainHeight(x, z) {
   return 1.45 + broad + hills + undulation + fine;
 }
 
-const terrainGeometry = new THREE.PlaneGeometry(100, 100, 160, 160);
+const terrainGeometry = new THREE.PlaneGeometry(100, 100, 192, 192);
 terrainGeometry.rotateX(-Math.PI / 2);
 const positions = terrainGeometry.attributes.position;
 const terrainColors = [];
@@ -152,8 +154,9 @@ terrainGeometry.computeVertexNormals();
 
 const terrain = new THREE.Mesh(
   terrainGeometry,
-  new THREE.MeshLambertMaterial({ map: grassTexture, vertexColors: true })
+  new THREE.MeshStandardMaterial({ map: grassTexture, vertexColors: true, roughness: 0.96 })
 );
+terrain.receiveShadow = true;
 scene.add(terrain);
 
 // Close the terrain sides down to the soil base so the land is a solid, continuous chunk.
@@ -247,18 +250,18 @@ scene.add(stones);
 // Small instanced woodland trees add landmarks without creating hundreds of draw calls.
 const treeCount = 34;
 const trunks = new THREE.InstancedMesh(
-  new THREE.CylinderGeometry(0.13, 0.2, 2.35, 5),
-  new THREE.MeshLambertMaterial({ color: 0x68452e, flatShading: true }),
+  new THREE.CylinderGeometry(0.13, 0.2, 2.35, 8),
+  new THREE.MeshStandardMaterial({ color: 0x68452e, roughness: 1 }),
   treeCount
 );
 const canopies = new THREE.InstancedMesh(
-  new THREE.IcosahedronGeometry(1.18, 1),
-  new THREE.MeshLambertMaterial({ color: 0x4d7939, flatShading: true }),
+  new THREE.SphereGeometry(1.18, 10, 8),
+  new THREE.MeshStandardMaterial({ color: 0x4d7939, roughness: 1 }),
   treeCount
 );
 const canopyTops = new THREE.InstancedMesh(
-  new THREE.IcosahedronGeometry(0.78, 1),
-  new THREE.MeshLambertMaterial({ color: 0x638d43, flatShading: true }),
+  new THREE.SphereGeometry(0.78, 10, 8),
+  new THREE.MeshStandardMaterial({ color: 0x638d43, roughness: 1 }),
   treeCount
 );
 let treesPlaced = 0;
