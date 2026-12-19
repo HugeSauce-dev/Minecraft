@@ -531,16 +531,36 @@ const target = new THREE.Vector3(0, 1.35, 0);
 let yaw = Math.PI;
 let pitch = 0.28;
 let distance = 10.5;
+let firstPerson = false;
+const viewToggle = document.querySelector('.view-toggle');
 
 function updateCamera() {
-  const horizontal = Math.cos(pitch) * distance;
-  camera.position.set(
-    target.x + Math.sin(yaw) * horizontal,
-    target.y + Math.sin(pitch) * distance,
-    target.z + Math.cos(yaw) * horizontal
-  );
-  camera.lookAt(target);
+  if (firstPerson) {
+    camera.position.set(player.position.x, player.position.y + 1.58, player.position.z);
+    const direction = new THREE.Vector3(
+      -Math.sin(yaw) * Math.cos(pitch),
+      -Math.sin(pitch),
+      -Math.cos(yaw) * Math.cos(pitch)
+    );
+    camera.lookAt(camera.position.clone().add(direction));
+  } else {
+    const horizontal = Math.cos(pitch) * distance;
+    camera.position.set(
+      target.x + Math.sin(yaw) * horizontal,
+      target.y + Math.sin(pitch) * distance,
+      target.z + Math.cos(yaw) * horizontal
+    );
+    camera.lookAt(target);
+  }
 }
+
+viewToggle.addEventListener('click', () => {
+  firstPerson = !firstPerson;
+  player.visible = !firstPerson;
+  viewToggle.textContent = firstPerson ? 'Third person' : 'First person';
+  document.querySelector('.map-crosshair').classList.toggle('is-visible', firstPerson);
+  updateCamera();
+});
 updateCamera();
 
 const pointers = new Map();
@@ -573,7 +593,7 @@ renderer.domElement.addEventListener('pointermove', (event) => {
     const dx = event.clientX - previous.x;
     const dy = event.clientY - previous.y;
     yaw -= dx * 0.006;
-    pitch = THREE.MathUtils.clamp(pitch + dy * 0.004, 0.08, 0.85);
+    pitch = THREE.MathUtils.clamp(pitch + dy * 0.004, firstPerson ? -1.15 : 0.08, firstPerson ? 1.15 : 0.85);
   }
   updateCamera();
 });
