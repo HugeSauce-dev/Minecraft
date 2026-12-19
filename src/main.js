@@ -29,58 +29,73 @@ function seededRandom(seed) {
   };
 }
 
-function makePixelTexture(kind) {
-  const size = 32;
+function makeGroundTexture(kind) {
+  const size = 128;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d');
   const random = seededRandom(kind === 'grass' ? 0x51a55 : 0xd17a);
-  const palette = kind === 'grass'
-    ? ['#548b35', '#5e963b', '#659d40', '#4d812f', '#72a94a', '#47782d']
-    : ['#765039', '#80583e', '#69452f', '#8c6245', '#5e3d2c', '#986d4c'];
+  const grassPalette = ['#426f32', '#4c7c36', '#56863a', '#609044', '#6b9848', '#789f50', '#385f2c'];
+  const soilPalette = ['#503a2b', '#62432e', '#704b32', '#80583a', '#8a6545', '#68452f', '#99704c'];
 
-  ctx.fillStyle = palette[0];
+  // Fine, irregular color noise keeps the ground from looking like a flat repeating tile.
+  ctx.fillStyle = kind === 'grass' ? '#527f38' : '#705039';
   ctx.fillRect(0, 0, size, size);
-
-  for (let i = 0; i < 230; i++) {
-    const x = Math.floor(random() * size);
-    const y = Math.floor(random() * size);
-    const w = 1 + Math.floor(random() * (kind === 'grass' ? 3 : 4));
-    const h = 1 + Math.floor(random() * 2);
-    ctx.fillStyle = palette[Math.floor(random() * palette.length)];
-    ctx.fillRect(x, y, w, h);
+  for (let i = 0; i < 2600; i++) {
+    const x = random() * size;
+    const y = random() * size;
+    const radius = kind === 'grass' ? 0.5 + random() * 2.1 : 0.7 + random() * 2.8;
+    ctx.globalAlpha = 0.16 + random() * 0.34;
+    ctx.fillStyle = (kind === 'grass' ? grassPalette : soilPalette)[Math.floor(random() * (kind === 'grass' ? grassPalette : soilPalette).length)];
+    ctx.beginPath();
+    ctx.ellipse(x, y, radius * (0.7 + random()), radius, random() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
   }
+  ctx.globalAlpha = 1;
 
   if (kind === 'grass') {
-    for (let i = 0; i < 24; i++) {
-      const x = Math.floor(random() * size);
-      const y = Math.floor(random() * size);
-      ctx.fillStyle = random() > 0.5 ? '#83b653' : '#3f7029';
-      ctx.fillRect(x, y, 1, 3);
+    // Small blade clusters and scattered dry grass give the surface a natural meadow look.
+    for (let i = 0; i < 520; i++) {
+      const x = random() * size;
+      const y = random() * size;
+      const height = 2 + random() * 6;
+      ctx.strokeStyle = random() > 0.18 ? (random() > 0.5 ? '#91ad58' : '#315d2b') : '#b19b58';
+      ctx.globalAlpha = 0.22 + random() * 0.42;
+      ctx.lineWidth = 0.55 + random() * 0.65;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.quadraticCurveTo(x + (random() - 0.5) * 3, y - height * 0.55, x + (random() - 0.5) * 5, y - height);
+      ctx.stroke();
     }
   } else {
-    for (let i = 0; i < 18; i++) {
-      const x = Math.floor(random() * size);
-      const y = Math.floor(random() * size);
-      ctx.fillStyle = '#4f3427';
-      ctx.fillRect(x, y, 2, 2);
+    // Soil has darker organic flecks and subtle horizontal sediment marks.
+    for (let i = 0; i < 190; i++) {
+      const x = random() * size;
+      const y = random() * size;
+      ctx.globalAlpha = 0.18 + random() * 0.28;
+      ctx.strokeStyle = random() > 0.5 ? '#39291f' : '#b0835b';
+      ctx.lineWidth = 0.6 + random() * 1.2;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + 2 + random() * 12, y + (random() - 0.5) * 2);
+      ctx.stroke();
     }
   }
+  ctx.globalAlpha = 1;
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.magFilter = THREE.NearestFilter;
-  texture.minFilter = THREE.NearestMipmapNearestFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.generateMipmaps = true;
   texture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
   return texture;
 }
-
-const grassTexture = makePixelTexture('grass');
-grassTexture.repeat.set(50, 50);
-const dirtTexture = makePixelTexture('dirt');
-dirtTexture.repeat.set(50, 4);
+const grassTexture = makeGroundTexture('grass');
+grassTexture.repeat.set(34, 34);
+const dirtTexture = makeGroundTexture('dirt');
+dirtTexture.repeat.set(30, 3);
 
 const ground = new THREE.Mesh(
   new THREE.BoxGeometry(100, 6, 100),
