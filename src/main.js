@@ -99,7 +99,7 @@ for (let i = 0; i < positions.count; i++) {
   const broad = Math.sin(x * 0.075) * 0.62 + Math.cos(z * 0.068) * 0.48;
   const rolling = Math.sin((x + z) * 0.12) * 0.2 + Math.cos((x - z) * 0.095) * 0.16;
   const detail = Math.sin(x * 0.31) * Math.cos(z * 0.27) * 0.045;
-  positions.setY(i, 1.05 + broad + rolling + detail);
+  positions.setY(i, 1.9 + broad + rolling + detail);
 }
 positions.needsUpdate = true;
 terrainGeometry.computeVertexNormals();
