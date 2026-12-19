@@ -296,56 +296,129 @@ function makeTerrainWalls() {
 }
 makeTerrainWalls();
 
-// Lightly scattered grass clumps and stones break up the empty, procedural surface.
+// Dense, full-size 3D grass and irregular field stones.
 const randomMap = seededRandom(0x6d6170);
 const mapObstacles = [];
-const bladeGeometry = new THREE.BufferGeometry();
-bladeGeometry.setAttribute('position', new THREE.Float32BufferAttribute([
-  -0.055, 0, 0, 0.055, 0, 0, 0.005, 0.34, 0,
-  0, 0, -0.045, 0, 0, 0.045, 0.015, 0.29, 0,
-  -0.035, 0, 0.015, 0.045, 0, 0.015, 0.005, 0.25, -0.015
-], 3));
-bladeGeometry.computeVertexNormals();
-const grassClumps = new THREE.InstancedMesh(
-  bladeGeometry,
-  new THREE.MeshLambertMaterial({ color: 0x73964a, side: THREE.DoubleSide }),
-  520
-);
-const dummy = new THREE.Object3D();
-let grassCount = 0;
-for (let i = 0; i < 520; i++) {
-  const x = randomMap() * 92 - 46;
-  const z = randomMap() * 92 - 46;
-  if (Math.hypot(x, z) < 4) continue;
-  dummy.position.set(x, terrainHeight(x, z), z);
-  dummy.rotation.y = randomMap() * Math.PI * 2;
-  const scale = 0.55 + randomMap() * 0.9;
-  dummy.scale.setScalar(scale);
-  dummy.updateMatrix();
-  grassClumps.setMatrixAt(grassCount++, dummy.matrix);
-}
-grassClumps.count = grassCount;
-scene.add(grassClumps);
 
-const stoneGeometry = new THREE.DodecahedronGeometry(0.22, 0);
-const stones = new THREE.InstancedMesh(
-  stoneGeometry,
-  new THREE.MeshStandardMaterial({ color: 0x88877d, roughness: 0.92, metalness: 0 }),
-  58
-);
+// Each grass blade is a gently curved, tapered 3D strip with several height segments.
+function createGrassBladeGeometry() {
+  const vertices = [];
+  const uvs = [];
+  const indices = [];
+  const widths = [0.105, 0.086, 0.055, 0.026, 0];
+  const heights = [0, 0.28, 0.56, 0.82, 1];
+  for (let i = 0; i < heights.length; i++) {
+    const bend = Math.sin(heights[i] * Math.PI * 0.72) * 0.12;
+    vertices.push(-widths[i] + bend, heights[i], 0, widths[i] + bend, heights[i], 0);
+    uvs.push(0, heights[i], 1, heights[i]);
+    if (i < heights.length - 1) {
+      const k = i * 2;
+      indices.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+const grassBladeGeometry = createGrassBladeGeometry();
+const grassBladeMaterial = new THREE.MeshStandardMaterial({
+  color: 0x78a94b, roughness: 0.94, metalness: 0,
+  side: THREE.DoubleSide
+});
+const grassBladeCapacity = 6000;
+const grassBlades = new THREE.InstancedMesh(grassBladeGeometry, grassBladeMaterial, grassBladeCapacity);
+grassBlades.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+const grassPalette = [0x477b32, 0x5b9139, 0x6e9d42, 0x83a94d, 0x9aad56, 0x3f6c2e];
+const grassDummy = new THREE.Object3D();
+let grassBladeCount = 0;
+for (let clump = 0; clump < 1200; clump++) {
+  const x = randomMap() * 94 - 47;
+  const z = randomMap() * 94 - 47;
+  if (Math.hypot(x, z) < 3.8) continue;
+  const baseY = terrainHeight(x, z);
+  const bladesInClump = 4 + Math.floor(randomMap() * 3);
+  for (let b = 0; b < bladesInClump && grassBladeCount < grassBladeCapacity; b++) {
+    const angle = randomMap() * Math.PI * 2;
+    const offset = randomMap() * 0.22;
+    const height = 0.48 + randomMap() * 0.48;
+    grassDummy.position.set(x + Math.cos(angle) * offset, baseY, z + Math.sin(angle) * offset);
+    grassDummy.rotation.set((randomMap() - 0.5) * 0.16, angle, (randomMap() - 0.5) * 0.16);
+    const width = 0.72 + randomMap() * 0.68;
+    grassDummy.scale.set(width, height, width);
+    grassDummy.updateMatrix();
+    grassBlades.setMatrixAt(grassBladeCount, grassDummy.matrix);
+    grassBlades.setColorAt(grassBladeCount, new THREE.Color(grassPalette[Math.floor(randomMap() * grassPalette.length)]));
+    grassBladeCount++;
+  }
+}
+grassBlades.count = grassBladeCount;
+grassBlades.castShadow = true;
+grassBlades.receiveShadow = true;
+scene.add(grassBlades);
+
+// Shared, hand-deformed boulder geometry gives every stone a natural uneven silhouette.
+const stoneGeometry = new THREE.IcosahedronGeometry(0.48, 1);
+const stonePositions = stoneGeometry.attributes.position;
+for (let i = 0; i < stonePositions.count; i++) {
+  const variation = 0.82 + randomMap() * 0.34;
+  stonePositions.setXYZ(
+    i,
+    stonePositions.getX(i) * variation,
+    stonePositions.getY(i) * (0.82 + randomMap() * 0.28),
+    stonePositions.getZ(i) * (0.82 + randomMap() * 0.34)
+  );
+}
+stonePositions.needsUpdate = true;
+stoneGeometry.computeVertexNormals();
+
+// A mottled mineral surface texture adds natural color variation to the rock faces.
+const rockCanvas = document.createElement('canvas');
+rockCanvas.width = rockCanvas.height = 256;
+const rockContext = rockCanvas.getContext('2d');
+const rockPalette = ['#555750', '#686a63', '#77786f', '#898980', '#4b4e49', '#a09f93'];
+rockContext.fillStyle = '#707168';
+rockContext.fillRect(0, 0, 256, 256);
+for (let i = 0; i < 5200; i++) {
+  const radius = 1 + randomMap() * 8;
+  rockContext.globalAlpha = 0.12 + randomMap() * 0.24;
+  rockContext.fillStyle = rockPalette[Math.floor(randomMap() * rockPalette.length)];
+  rockContext.beginPath();
+  rockContext.ellipse(randomMap() * 256, randomMap() * 256, radius * 1.5, radius, randomMap() * Math.PI, 0, Math.PI * 2);
+  rockContext.fill();
+}
+rockContext.globalAlpha = 1;
+const rockTexture = new THREE.CanvasTexture(rockCanvas);
+rockTexture.colorSpace = THREE.SRGBColorSpace;
+rockTexture.wrapS = rockTexture.wrapT = THREE.RepeatWrapping;
+rockTexture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+const stoneMaterial = new THREE.MeshStandardMaterial({
+  map: rockTexture, color: 0xffffff, roughness: 0.96, metalness: 0
+});
+const stoneCapacity = 74;
+const stones = new THREE.InstancedMesh(stoneGeometry, stoneMaterial, stoneCapacity);
+stones.instanceMatrix.setUsage(THREE.StaticDrawUsage);
 let stoneCount = 0;
-for (let i = 0; i < 58; i++) {
+for (let i = 0; i < stoneCapacity; i++) {
   const x = randomMap() * 92 - 46;
   const z = randomMap() * 92 - 46;
   if (Math.hypot(x, z) < 5) continue;
-  dummy.position.set(x, terrainHeight(x, z) + 0.08, z);
-  mapObstacles.push({ x, z, radius: 0.34 });
-  dummy.rotation.set(randomMap() * 0.6, randomMap() * Math.PI * 2, randomMap() * 0.35);
-  dummy.scale.set(0.55 + randomMap() * 1.2, 0.45 + randomMap() * 0.7, 0.5 + randomMap() * 1.1);
-  dummy.updateMatrix();
-  stones.setMatrixAt(stoneCount++, dummy.matrix);
+  const size = 0.72 + randomMap() * 0.9;
+  const scaleX = size * (0.78 + randomMap() * 0.48);
+  const scaleY = size * (0.58 + randomMap() * 0.38);
+  const scaleZ = size * (0.78 + randomMap() * 0.5);
+  grassDummy.position.set(x, terrainHeight(x, z) + scaleY * 0.34, z);
+  mapObstacles.push({ x, z, radius: Math.max(scaleX, scaleZ) * 0.52 + 0.12 });
+  grassDummy.rotation.set(randomMap() * 0.42, randomMap() * Math.PI * 2, randomMap() * 0.32);
+  grassDummy.scale.set(scaleX, scaleY, scaleZ);
+  grassDummy.updateMatrix();
+  stones.setMatrixAt(stoneCount++, grassDummy.matrix);
 }
 stones.count = stoneCount;
+stones.castShadow = true;
+stones.receiveShadow = true;
 scene.add(stones);
 
 // Realistic woodland trees: tapered trunks, branching limbs, and clustered foliage.
