@@ -4,7 +4,9 @@ import { join } from 'node:path';
 
 const assets = [
   { id: 'Grass001', folder: 'grass' },
-  { id: 'Ground037', folder: 'dirt' }
+  { id: 'Ground037', folder: 'dirt' },
+  { id: 'Bark014', folder: 'bark' },
+  { id: 'Leaf001', folder: 'leaves' }
 ];
 const outputRoot = join(process.cwd(), 'public', 'textures');
 
