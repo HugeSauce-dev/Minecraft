@@ -298,6 +298,7 @@ makeTerrainWalls();
 
 // Lightly scattered grass clumps and stones break up the empty, procedural surface.
 const randomMap = seededRandom(0x6d6170);
+const mapObstacles = [];
 const bladeGeometry = new THREE.BufferGeometry();
 bladeGeometry.setAttribute('position', new THREE.Float32BufferAttribute([
   -0.055, 0, 0, 0.055, 0, 0, 0.005, 0.34, 0,
@@ -338,6 +339,7 @@ for (let i = 0; i < 58; i++) {
   const z = randomMap() * 92 - 46;
   if (Math.hypot(x, z) < 5) continue;
   dummy.position.set(x, terrainHeight(x, z) + 0.08, z);
+  mapObstacles.push({ x, z, radius: 0.34 });
   dummy.rotation.set(randomMap() * 0.6, randomMap() * Math.PI * 2, randomMap() * 0.35);
   dummy.scale.set(0.55 + randomMap() * 1.2, 0.45 + randomMap() * 0.7, 0.5 + randomMap() * 1.1);
   dummy.updateMatrix();
@@ -391,6 +393,7 @@ for (let i = 0; i < treeCount; i++) {
   if (Math.hypot(x, z) < 12) continue;
   const base = terrainHeight(x, z);
   const scale = 0.82 + randomMap() * 0.55;
+  mapObstacles.push({ x, z, radius: 0.42 * scale });
   const yawTree = randomMap() * Math.PI * 2;
 
   dummy.position.set(x, base + 1.575 * scale, z);
@@ -551,6 +554,16 @@ let distance = 10.5;
 let firstPerson = false;
 const viewToggle = document.querySelector('.view-toggle');
 
+function canOccupyMapPosition(x, z) {
+  const playerRadius = 0.38;
+  return mapObstacles.every(obstacle => {
+    const dx = x - obstacle.x;
+    const dz = z - obstacle.z;
+    const minimum = playerRadius + obstacle.radius;
+    return dx * dx + dz * dz >= minimum * minimum;
+  });
+}
+
 function updateCamera() {
   if (firstPerson) {
     camera.position.set(player.position.x, player.position.y + 1.58, player.position.z);
@@ -647,8 +660,11 @@ function animate(time = 0) {
     const moveZ = rightZ * moveInput.x + forwardZ * -moveInput.y;
     const magnitude = Math.hypot(moveX, moveZ) || 1;
     const speed = 5.2 * Math.min(1, moveLength);
-    player.position.x = THREE.MathUtils.clamp(player.position.x + (moveX / magnitude) * speed * delta, -48, 48);
-    player.position.z = THREE.MathUtils.clamp(player.position.z + (moveZ / magnitude) * speed * delta, -48, 48);
+    const nextX = THREE.MathUtils.clamp(player.position.x + (moveX / magnitude) * speed * delta, -48, 48);
+    const nextZ = THREE.MathUtils.clamp(player.position.z + (moveZ / magnitude) * speed * delta, -48, 48);
+    // Resolve each axis separately so the player can slide along tree trunks and rocks.
+    if (canOccupyMapPosition(nextX, player.position.z)) player.position.x = nextX;
+    if (canOccupyMapPosition(player.position.x, nextZ)) player.position.z = nextZ;
     player.rotation.y = Math.atan2(moveX, moveZ);
   }
   player.position.y = terrainHeight(player.position.x, player.position.z);
