@@ -172,13 +172,20 @@ function loadGroundPbr(folder, material, fallbackColor, repeatX, repeatY) {
     loadMap('albedo', THREE.SRGBColorSpace),
     loadMap('normal'),
     loadMap('roughness'),
-    loadMap('ao').catch(() => null)
-  ]).then(([albedo, normal, roughness, ao]) => {
+    loadMap('ao').catch(() => null),
+    loadMap('opacity').catch(() => null)
+  ]).then(([albedo, normal, roughness, ao, opacity]) => {
     material.map = albedo;
     material.normalMap = normal;
     material.roughnessMap = roughness;
     material.aoMap = ao;
     material.aoMapIntensity = ao ? 0.72 : 0;
+    if (opacity) {
+      material.alphaMap = opacity;
+      material.alphaTest = 0.38;
+      material.transparent = false;
+      material.depthWrite = true;
+    }
     material.bumpMap = null;
     material.bumpScale = 0;
     material.needsUpdate = true;
@@ -354,8 +361,9 @@ const trunkGeometry = new THREE.CylinderGeometry(0.105, 0.24, 3.15, 9, 3);
 const trunks = new THREE.InstancedMesh(trunkGeometry, trunkMaterial, treeCount);
 const branchGeometry = new THREE.CylinderGeometry(0.025, 0.095, 1, 6, 1);
 const branches = new THREE.InstancedMesh(branchGeometry, branchMaterial, treeCount * 7);
-const foliageGeometry = new THREE.IcosahedronGeometry(0.78, 1);
-const foliage = new THREE.InstancedMesh(foliageGeometry, leafMaterial, treeCount * 9);
+// Alpha-cutout leaf cards show individual leaf silhouettes instead of opaque faceted blobs.
+const foliageGeometry = new THREE.PlaneGeometry(1.12, 0.86, 1, 1);
+const foliage = new THREE.InstancedMesh(foliageGeometry, leafMaterial, treeCount * 18);
 foliage.instanceMatrix.setUsage(THREE.StaticDrawUsage);
 const branchStart = new THREE.Vector3();
 const branchEnd = new THREE.Vector3();
@@ -401,24 +409,32 @@ for (let i = 0; i < treeCount; i++) {
     branches.setMatrixAt(branchCount++, dummy.matrix);
   }
 
-  // Separate irregular leaf masses create a branching crown instead of a single sphere.
-  for (let c = 0; c < 9; c++) {
-    const angle = yawTree + c * 2.399963;
-    const ring = c < 6 ? 0.82 : 0.38;
-    const crownY = c < 6 ? 2.55 + (randomMap() - 0.5) * 0.55 : 3.15 + (randomMap() - 0.5) * 0.35;
-    const radius = (0.72 + randomMap() * 0.38) * scale;
-    dummy.position.set(
+  // Six small leaf clusters, each made from three crossed alpha cards for a full crown.
+  for (let c = 0; c < 6; c++) {
+    const angle = yawTree + c * (Math.PI * 2 / 6);
+    const ring = c < 4 ? 0.62 : 0.3;
+    const crownY = c < 4 ? 2.55 + (randomMap() - 0.5) * 0.42 : 3.05 + (randomMap() - 0.5) * 0.3;
+    const radius = (0.78 + randomMap() * 0.2) * scale;
+    const center = new THREE.Vector3(
       x + Math.cos(angle) * ring * scale,
       base + crownY * scale,
       z + Math.sin(angle) * ring * scale
     );
-    dummy.rotation.set(randomMap() * 0.35, randomMap() * Math.PI * 2, randomMap() * 0.35);
-    dummy.scale.set(radius * (0.9 + randomMap() * 0.3), radius * (0.78 + randomMap() * 0.25), radius);
-    dummy.updateMatrix();
-    foliage.setMatrixAt(foliageCount, dummy.matrix);
-    const shade = 0.78 + randomMap() * 0.38;
-    foliage.setColorAt(foliageCount, new THREE.Color(shade, shade * (0.98 + randomMap() * 0.06), shade * 0.82));
-    foliageCount++;
+    const clusterYaw = randomMap() * Math.PI;
+    for (let card = 0; card < 3; card++) {
+      dummy.position.copy(center);
+      dummy.rotation.set(
+        (randomMap() - 0.5) * 0.35,
+        clusterYaw + card * (Math.PI / 3),
+        (randomMap() - 0.5) * 0.3
+      );
+      dummy.scale.set(radius * (0.95 + randomMap() * 0.18), radius * (0.9 + randomMap() * 0.18), 1);
+      dummy.updateMatrix();
+      foliage.setMatrixAt(foliageCount, dummy.matrix);
+      const shade = 0.86 + randomMap() * 0.22;
+      foliage.setColorAt(foliageCount, new THREE.Color(shade * 0.88, shade, shade * 0.82));
+      foliageCount++;
+    }
   }
   treesPlaced++;
 }
