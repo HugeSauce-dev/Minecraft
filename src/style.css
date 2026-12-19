@@ -114,3 +114,22 @@ body {
   box-shadow: 0 2px 8px rgba(0,0,0,0.22);
   pointer-events: none;
 }
+
+.view-toggle {
+  position: absolute;
+  z-index: 4;
+  top: max(16px, env(safe-area-inset-top));
+  right: max(16px, env(safe-area-inset-right));
+  min-height: 44px;
+  padding: 0 15px;
+  border: 1px solid rgba(255,255,255,0.42);
+  border-radius: 9px;
+  color: #fff;
+  background: rgba(25, 39, 27, 0.88);
+  font: 700 13px system-ui, sans-serif;
+  box-shadow: 0 4px 18px rgba(20, 35, 22, 0.22);
+  touch-action: manipulation;
+}
+.view-toggle:active { transform: scale(0.97); }
+.map-crosshair { opacity: 0; }
+.map-crosshair.is-visible { opacity: 1; }
