@@ -92,14 +92,17 @@ scene.add(ground);
 
 const terrainGeometry = new THREE.PlaneGeometry(100, 100, 100, 100);
 terrainGeometry.rotateX(-Math.PI / 2);
+function terrainHeight(x, z) {
+  const broad = Math.sin(x * 0.075) * 0.62 + Math.cos(z * 0.068) * 0.48;
+  const rolling = Math.sin((x + z) * 0.12) * 0.2 + Math.cos((x - z) * 0.095) * 0.16;
+  const detail = Math.sin(x * 0.31) * Math.cos(z * 0.27) * 0.045;
+  return 1.9 + broad + rolling + detail;
+}
 const positions = terrainGeometry.attributes.position;
 for (let i = 0; i < positions.count; i++) {
   const x = positions.getX(i);
   const z = positions.getZ(i);
-  const broad = Math.sin(x * 0.075) * 0.62 + Math.cos(z * 0.068) * 0.48;
-  const rolling = Math.sin((x + z) * 0.12) * 0.2 + Math.cos((x - z) * 0.095) * 0.16;
-  const detail = Math.sin(x * 0.31) * Math.cos(z * 0.27) * 0.045;
-  positions.setY(i, 1.9 + broad + rolling + detail);
+  positions.setY(i, terrainHeight(x, z));
 }
 positions.needsUpdate = true;
 terrainGeometry.computeVertexNormals();
@@ -111,6 +114,63 @@ const terrain = new THREE.Mesh(
 terrain.position.y = 0;
 scene.add(terrain);
 
+// Simple, readable block-style explorer.
+const player = new THREE.Group();
+const skin = new THREE.MeshLambertMaterial({ color: 0xd6a477 });
+const shirt = new THREE.MeshLambertMaterial({ color: 0x3d78b5 });
+const pants = new THREE.MeshLambertMaterial({ color: 0x34465e });
+const boots = new THREE.MeshLambertMaterial({ color: 0x493a2e });
+function playerPart(w, h, d, material, x, y, z) {
+  const part = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+  part.position.set(x, y, z);
+  player.add(part);
+  return part;
+}
+playerPart(0.72, 0.85, 0.38, shirt, 0, 1.15, 0);
+playerPart(0.48, 0.48, 0.44, skin, 0, 1.86, 0);
+playerPart(0.22, 0.72, 0.25, skin, -0.49, 1.18, 0);
+playerPart(0.22, 0.72, 0.25, skin, 0.49, 1.18, 0);
+playerPart(0.28, 0.78, 0.3, pants, -0.2, 0.38, 0);
+playerPart(0.28, 0.78, 0.3, pants, 0.2, 0.38, 0);
+playerPart(0.3, 0.16, 0.38, boots, -0.2, 0.08, 0.04);
+playerPart(0.3, 0.16, 0.38, boots, 0.2, 0.08, 0.04);
+player.position.set(0, terrainHeight(0, 0), 0);
+scene.add(player);
+
+const moveInput = { x: 0, y: 0 };
+const joystick = document.querySelector('.joystick');
+const stick = document.querySelector('.joystick-stick');
+let joystickPointer = null;
+function updateJoystick(event) {
+  const rect = joystick.getBoundingClientRect();
+  const dx = event.clientX - (rect.left + rect.width / 2);
+  const dy = event.clientY - (rect.top + rect.height / 2);
+  const limit = rect.width * 0.32;
+  const length = Math.hypot(dx, dy) || 1;
+  const scale = Math.min(1, limit / length);
+  moveInput.x = (dx * scale) / limit;
+  moveInput.y = (dy * scale) / limit;
+  stick.style.transform = `translate(${dx * scale}px, ${dy * scale}px)`;
+}
+joystick.addEventListener('pointerdown', (event) => {
+  event.preventDefault();
+  event.stopPropagation();
+  joystickPointer = event.pointerId;
+  joystick.setPointerCapture(event.pointerId);
+  updateJoystick(event);
+});
+joystick.addEventListener('pointermove', (event) => {
+  if (event.pointerId === joystickPointer) updateJoystick(event);
+});
+function stopJoystick(event) {
+  if (event.pointerId !== joystickPointer) return;
+  joystickPointer = null;
+  moveInput.x = moveInput.y = 0;
+  stick.style.transform = 'translate(0, 0)';
+}
+joystick.addEventListener('pointerup', stopJoystick);
+joystick.addEventListener('pointercancel', stopJoystick);
+
 // A narrow, dark soil edge makes the full 100 m boundary easy to read.
 const border = new THREE.LineSegments(
   new THREE.EdgesGeometry(new THREE.BoxGeometry(100.15, 6.05, 100.15)),
@@ -119,10 +179,10 @@ const border = new THREE.LineSegments(
 border.position.y = -3;
 scene.add(border);
 
-const target = new THREE.Vector3(0, 0.8, 0);
-let yaw = Math.PI * 0.25;
-let pitch = 0.72;
-let distance = 112;
+const target = new THREE.Vector3(0, 1.35, 0);
+let yaw = Math.PI;
+let pitch = 0.28;
+let distance = 10.5;
 
 function updateCamera() {
   const horizontal = Math.cos(pitch) * distance;
@@ -159,13 +219,13 @@ renderer.domElement.addEventListener('pointermove', (event) => {
   if (pointers.size >= 2) {
     const pts = [...pointers.values()];
     const pinch = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-    if (lastPinch > 0) distance = THREE.MathUtils.clamp(distance * (lastPinch / pinch), 55, 175);
+    if (lastPinch > 0) distance = THREE.MathUtils.clamp(distance * (lastPinch / pinch), 6, 22);
     lastPinch = pinch;
   } else {
     const dx = event.clientX - previous.x;
     const dy = event.clientY - previous.y;
     yaw -= dx * 0.006;
-    pitch = THREE.MathUtils.clamp(pitch + dy * 0.004, 0.22, 1.25);
+    pitch = THREE.MathUtils.clamp(pitch + dy * 0.004, 0.08, 0.85);
   }
   updateCamera();
 });
@@ -187,8 +247,28 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 
-function animate() {
+let previousFrame = 0;
+function animate(time = 0) {
   requestAnimationFrame(animate);
+  const delta = Math.min((time - previousFrame) / 1000 || 0, 0.05);
+  previousFrame = time;
+  const moveLength = Math.hypot(moveInput.x, moveInput.y);
+  if (moveLength > 0.08) {
+    const forwardX = -Math.sin(yaw);
+    const forwardZ = -Math.cos(yaw);
+    const rightX = Math.cos(yaw);
+    const rightZ = -Math.sin(yaw);
+    const moveX = rightX * moveInput.x + forwardX * -moveInput.y;
+    const moveZ = rightZ * moveInput.x + forwardZ * -moveInput.y;
+    const magnitude = Math.hypot(moveX, moveZ) || 1;
+    const speed = 5.2 * Math.min(1, moveLength);
+    player.position.x = THREE.MathUtils.clamp(player.position.x + (moveX / magnitude) * speed * delta, -48, 48);
+    player.position.z = THREE.MathUtils.clamp(player.position.z + (moveZ / magnitude) * speed * delta, -48, 48);
+    player.rotation.y = Math.atan2(moveX, moveZ);
+  }
+  player.position.y = terrainHeight(player.position.x, player.position.z);
+  target.set(player.position.x, player.position.y + 1.35, player.position.z);
+  updateCamera();
   renderer.render(scene, camera);
 }
 animate();
