@@ -2,11 +2,20 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#111827" />
-  <title>New Project</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <meta name="theme-color" content="#18251b" />
+  <title>100 × 100m Grassland Map</title>
 </head>
 <body>
-  <main id="app"></main>
+  <main id="app">
+    <div class="map-label">
+      <span class="eyebrow">WORLD MAP</span>
+      <strong>Grassland</strong>
+      <span>100 × 100 meters</span>
+    </div>
+    <div class="map-help">Drag to look around · Pinch to zoom</div>
+    <div class="map-crosshair" aria-hidden="true"></div>
+  </main>
+  <script type="module" src="/src/main.js"></script>
 </body>
 </html>
