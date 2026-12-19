@@ -146,77 +146,46 @@ function makeHeightTexture(kind) {
 const grassHeightMap = makeHeightTexture('grass');
 const dirtHeightMap = makeHeightTexture('dirt');
 
-// Build lightweight PBR data maps from the surface height fields. Albedo stays
-// sRGB; normal, roughness and AO maps are linear data textures.
-function makePbrMaps(heightTexture, kind) {
-  const source = heightTexture.image;
-  const size = source.width;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(source, 0, 0);
-  const pixels = ctx.getImageData(0, 0, size, size);
-  const normalPixels = ctx.createImageData(size, size);
-  const roughCanvas = document.createElement('canvas');
-  roughCanvas.width = roughCanvas.height = size;
-  const roughCtx = roughCanvas.getContext('2d');
-  const roughPixels = roughCtx.createImageData(size, size);
-  const aoCanvas = document.createElement('canvas');
-  aoCanvas.width = aoCanvas.height = size;
-  const aoCtx = aoCanvas.getContext('2d');
-  const aoPixels = aoCtx.createImageData(size, size);
-  const strength = kind === 'grass' ? 2.2 : 1.55;
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const i = (y * size + x) * 4;
-    const left = pixels.data[(y * size + (x + size - 1) % size) * 4];
-    const right = pixels.data[(y * size + (x + 1) % size) * 4];
-    const up = pixels.data[(((y + size - 1) % size) * size + x) * 4];
-    const down = pixels.data[(((y + 1) % size) * size + x) * 4];
-    let nx = (left - right) / 255 * strength;
-    let ny = (up - down) / 255 * strength;
-    const inv = 1 / Math.hypot(nx, ny, 1);
-    normalPixels.data[i] = (nx * inv * 0.5 + 0.5) * 255;
-    normalPixels.data[i + 1] = (ny * inv * 0.5 + 0.5) * 255;
-    normalPixels.data[i + 2] = (inv * 0.5 + 0.5) * 255;
-    normalPixels.data[i + 3] = 255;
-    const h = pixels.data[i] / 255;
-    const rough = kind === 'grass' ? 0.88 + h * 0.1 : 0.78 + h * 0.18;
-    for (let c = 0; c < 3; c++) roughPixels.data[i + c] = rough * 255;
-    roughPixels.data[i + 3] = 255;
-    const ao = 0.78 + h * 0.2;
-    for (let c = 0; c < 3; c++) aoPixels.data[i + c] = ao * 255;
-    aoPixels.data[i + 3] = 255;
-  }
-  normalPixels.data.set(normalPixels.data);
-  ctx.putImageData(normalPixels, 0, 0);
-  const normalMap = new THREE.CanvasTexture(canvas);
-  normalMap.wrapS = normalMap.wrapT = THREE.RepeatWrapping;
-  normalMap.repeat.copy(heightTexture.repeat);
-  normalMap.minFilter = THREE.LinearMipmapLinearFilter;
-  normalMap.generateMipmaps = true;
-  roughCtx.putImageData(roughPixels, 0, 0);
-  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
-  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
-  roughnessMap.repeat.copy(heightTexture.repeat);
-  roughnessMap.minFilter = THREE.LinearMipmapLinearFilter;
-  roughnessMap.generateMipmaps = true;
-  aoCtx.putImageData(aoPixels, 0, 0);
-  const aoMap = new THREE.CanvasTexture(aoCanvas);
-  aoMap.wrapS = aoMap.wrapT = THREE.RepeatWrapping;
-  aoMap.repeat.copy(heightTexture.repeat);
-  aoMap.minFilter = THREE.LinearMipmapLinearFilter;
-  aoMap.generateMipmaps = true;
-  const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  for (const map of [normalMap, roughnessMap, aoMap]) map.anisotropy = anisotropy;
-  return { normalMap, roughnessMap, aoMap };
-}
 function addUv2(geometry) {
   const uv = geometry.attributes.uv;
   if (uv && !geometry.attributes.uv2) geometry.setAttribute('uv2', new THREE.BufferAttribute(uv.array.slice(), 2));
   return geometry;
 }
-const grassPbr = makePbrMaps(grassHeightMap, 'grass');
-const dirtPbr = makePbrMaps(dirtHeightMap, 'dirt');
+const grassPbr = { normalMap: null, roughnessMap: null, aoMap: null };
+const dirtPbr = { normalMap: null, roughnessMap: null, aoMap: null };
+
+function loadGroundPbr(folder, material, fallbackColor, repeatX, repeatY) {
+  const loader = new THREE.TextureLoader();
+  const base = new URL(`textures/${folder}/albedo.jpg`, document.baseURI).href;
+  const loadMap = async (name, colorSpace = THREE.NoColorSpace) => {
+    const texture = await loader.loadAsync(new URL(`textures/${folder}/${name}.jpg`, document.baseURI).href);
+    texture.colorSpace = colorSpace;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(repeatX, repeatY);
+    texture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+    texture.generateMipmaps = true;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    return texture;
+  };
+  return Promise.all([
+    loadMap('albedo', THREE.SRGBColorSpace),
+    loadMap('normal'),
+    loadMap('roughness'),
+    loadMap('ao').catch(() => null)
+  ]).then(([albedo, normal, roughness, ao]) => {
+    material.map = albedo;
+    material.normalMap = normal;
+    material.roughnessMap = roughness;
+    material.aoMap = ao;
+    material.aoMapIntensity = ao ? 0.72 : 0;
+    material.bumpMap = null;
+    material.bumpScale = 0;
+    material.needsUpdate = true;
+  }).catch((error) => {
+    console.warn(`Could not load ${folder} PBR textures; using procedural fallback.`, error);
+  });
+}
 
 function makeBarkTexture() {
   const canvas = document.createElement('canvas');
@@ -270,10 +239,11 @@ const foliageTexture = makeFoliageTexture();
 const groundBaseY = -3.2;
 const ground = new THREE.Mesh(
   addUv2(new THREE.BoxGeometry(100, 6.4, 100)),
-  new THREE.MeshStandardMaterial({ map: dirtTexture, normalMap: dirtPbr.normalMap, roughnessMap: dirtPbr.roughnessMap, aoMap: dirtPbr.aoMap, aoMapIntensity: 0.55, roughness: 1 })
+  new THREE.MeshStandardMaterial({ map: dirtTexture, bumpMap: dirtHeightMap, bumpScale: 0.18, roughness: 1 })
 );
 ground.position.y = groundBaseY - 3.2;
 scene.add(ground);
+loadGroundPbr('dirt', ground.material, dirtTexture, 18, 2);
 
 // Seeded, smooth value noise creates irregular hills without the repeating wave pattern.
 function hashGrid(x, z, seed = 0) {
@@ -322,10 +292,11 @@ terrainGeometry.computeVertexNormals();
 
 const terrain = new THREE.Mesh(
   terrainGeometry,
-  new THREE.MeshStandardMaterial({ map: grassTexture, normalMap: grassPbr.normalMap, roughnessMap: grassPbr.roughnessMap, aoMap: grassPbr.aoMap, aoMapIntensity: 0.5, vertexColors: true, roughness: 1 })
+  new THREE.MeshStandardMaterial({ map: grassTexture, bumpMap: grassHeightMap, bumpScale: 0.08, vertexColors: true, roughness: 1 })
 );
 terrain.receiveShadow = true;
 scene.add(terrain);
+loadGroundPbr('grass', terrain.material, grassTexture, 24, 24);
 
 // Close the terrain sides down to the soil base so the land is a solid, continuous chunk.
 function makeTerrainWalls() {
@@ -361,8 +332,9 @@ function makeTerrainWalls() {
   addUv2(geometry);
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
-  const walls = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ map: dirtTexture, normalMap: dirtPbr.normalMap, roughnessMap: dirtPbr.roughnessMap, aoMap: dirtPbr.aoMap, aoMapIntensity: 0.55, roughness: 1, side: THREE.DoubleSide }));
+  const walls = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ map: dirtTexture, bumpMap: dirtHeightMap, bumpScale: 0.18, roughness: 1, side: THREE.DoubleSide }));
   scene.add(walls);
+  loadGroundPbr('dirt', walls.material, dirtTexture, 18, 2);
 }
 makeTerrainWalls();
 
