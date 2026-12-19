@@ -187,55 +187,6 @@ function loadGroundPbr(folder, material, fallbackColor, repeatX, repeatY) {
   });
 }
 
-function makeBarkTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256; canvas.height = 512;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#60402b'; ctx.fillRect(0, 0, 256, 512);
-  const random = seededRandom(0xb4a4);
-  for (let i = 0; i < 180; i++) {
-    const x = random() * 256;
-    ctx.strokeStyle = random() > 0.5 ? '#38271e' : '#8a6241';
-    ctx.globalAlpha = 0.18 + random() * 0.42;
-    ctx.lineWidth = 1 + random() * 5;
-    ctx.beginPath(); ctx.moveTo(x, 0);
-    ctx.bezierCurveTo(x + (random() - 0.5) * 24, 160, x + (random() - 0.5) * 24, 350, x + (random() - 0.5) * 18, 512);
-    ctx.stroke();
-  }
-  ctx.globalAlpha = 1;
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  map.repeat.set(1, 2);
-  map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  return map;
-}
-const barkTexture = makeBarkTexture();
-
-function makeFoliageTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 256;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#456b32'; ctx.fillRect(0, 0, 256, 256);
-  const random = seededRandom(0x1eaf);
-  const palette = ['#31572b','#3f6b32','#527d3a','#648d43','#78994d','#8aa65a'];
-  for (let i = 0; i < 2600; i++) {
-    ctx.globalAlpha = 0.35 + random() * 0.55;
-    ctx.fillStyle = palette[Math.floor(random() * palette.length)];
-    const x = random() * 256, y = random() * 256, r = 1.5 + random() * 5;
-    ctx.beginPath(); ctx.ellipse(x, y, r * 1.3, r, random() * 3, 0, Math.PI * 2); ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  map.repeat.set(2, 2);
-  map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  return map;
-}
-const foliageTexture = makeFoliageTexture();
-
-
 const groundBaseY = -3.2;
 const ground = new THREE.Mesh(
   addUv2(new THREE.BoxGeometry(100, 6.4, 100)),
@@ -388,49 +339,95 @@ for (let i = 0; i < 58; i++) {
 stones.count = stoneCount;
 scene.add(stones);
 
-// Small instanced woodland trees add landmarks without creating hundreds of draw calls.
+// Realistic woodland trees: tapered trunks, branching limbs, and clustered foliage.
 const treeCount = 34;
-const trunks = new THREE.InstancedMesh(
-  new THREE.CylinderGeometry(0.13, 0.2, 2.35, 8),
-  new THREE.MeshStandardMaterial({ map: barkTexture, bumpMap: barkTexture, bumpScale: 0.08, roughness: 1 }),
-  treeCount
-);
-const canopies = new THREE.InstancedMesh(
-  new THREE.SphereGeometry(1.18, 10, 8),
-  new THREE.MeshStandardMaterial({ map: foliageTexture, roughness: 1 }),
-  treeCount
-);
-const canopyTops = new THREE.InstancedMesh(
-  new THREE.SphereGeometry(0.78, 10, 8),
-  new THREE.MeshStandardMaterial({ map: foliageTexture, roughness: 1 }),
-  treeCount
-);
+const trunkMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 });
+const branchMaterial = trunkMaterial;
+const leafMaterial = new THREE.MeshStandardMaterial({
+  color: 0xffffff, roughness: 0.88, metalness: 0,
+  side: THREE.DoubleSide
+});
+loadGroundPbr('bark', trunkMaterial, null, 1.4, 2.8);
+loadGroundPbr('leaves', leafMaterial, null, 2, 2);
+
+const trunkGeometry = new THREE.CylinderGeometry(0.105, 0.24, 3.15, 9, 3);
+const trunks = new THREE.InstancedMesh(trunkGeometry, trunkMaterial, treeCount);
+const branchGeometry = new THREE.CylinderGeometry(0.025, 0.095, 1, 6, 1);
+const branches = new THREE.InstancedMesh(branchGeometry, branchMaterial, treeCount * 7);
+const foliageGeometry = new THREE.IcosahedronGeometry(0.78, 1);
+const foliage = new THREE.InstancedMesh(foliageGeometry, leafMaterial, treeCount * 9);
+foliage.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+const branchStart = new THREE.Vector3();
+const branchEnd = new THREE.Vector3();
+const branchDirection = new THREE.Vector3();
+const branchMid = new THREE.Vector3();
+const upAxis = new THREE.Vector3(0, 1, 0);
+let branchCount = 0;
+let foliageCount = 0;
 let treesPlaced = 0;
+
 for (let i = 0; i < treeCount; i++) {
   const x = randomMap() * 88 - 44;
   const z = randomMap() * 88 - 44;
   if (Math.hypot(x, z) < 12) continue;
   const base = terrainHeight(x, z);
   const scale = 0.82 + randomMap() * 0.55;
-  dummy.position.set(x, base + 1.15 * scale, z);
-  dummy.rotation.set(0, randomMap() * Math.PI * 2, 0);
+  const yawTree = randomMap() * Math.PI * 2;
+
+  dummy.position.set(x, base + 1.575 * scale, z);
+  dummy.rotation.set(0, yawTree, 0);
   dummy.scale.set(scale, scale, scale);
   dummy.updateMatrix();
   trunks.setMatrixAt(treesPlaced, dummy.matrix);
-  dummy.position.set(x, base + 2.75 * scale, z);
-  dummy.scale.set(1.05 * scale, 1.05 * scale, 1.05 * scale);
-  dummy.updateMatrix();
-  canopies.setMatrixAt(treesPlaced, dummy.matrix);
-  canopies.setColorAt(treesPlaced, new THREE.Color().setHSL(0.27 + randomMap() * 0.055, 0.34 + randomMap() * 0.16, 0.31 + randomMap() * 0.1));
-  dummy.position.set(x + 0.12 * scale, base + 3.35 * scale, z - 0.06 * scale);
-  dummy.scale.set(0.78 * scale, 0.78 * scale, 0.78 * scale);
-  dummy.updateMatrix();
-  canopyTops.setMatrixAt(treesPlaced, dummy.matrix);
-  canopyTops.setColorAt(treesPlaced, new THREE.Color().setHSL(0.27 + randomMap() * 0.05, 0.38, 0.39 + randomMap() * 0.08));
+
+  // Branches grow diagonally from several heights around the trunk.
+  for (let b = 0; b < 7; b++) {
+    const angle = yawTree + b * (Math.PI * 2 / 7) + (randomMap() - 0.5) * 0.35;
+    const height = (1.05 + (b % 3) * 0.48) * scale;
+    const length = (0.9 - (b % 3) * 0.12) * scale;
+    branchStart.set(x, base + height, z);
+    branchEnd.set(
+      x + Math.cos(angle) * length,
+      base + height + (0.65 + randomMap() * 0.28) * scale,
+      z + Math.sin(angle) * length
+    );
+    branchDirection.subVectors(branchEnd, branchStart);
+    const branchLength = branchDirection.length();
+    branchMid.addVectors(branchStart, branchEnd).multiplyScalar(0.5);
+    dummy.position.copy(branchMid);
+    dummy.quaternion.setFromUnitVectors(upAxis, branchDirection.normalize());
+    dummy.scale.set(1, branchLength, 1);
+    dummy.updateMatrix();
+    branches.setMatrixAt(branchCount++, dummy.matrix);
+  }
+
+  // Separate irregular leaf masses create a branching crown instead of a single sphere.
+  for (let c = 0; c < 9; c++) {
+    const angle = yawTree + c * 2.399963;
+    const ring = c < 6 ? 0.82 : 0.38;
+    const crownY = c < 6 ? 2.55 + (randomMap() - 0.5) * 0.55 : 3.15 + (randomMap() - 0.5) * 0.35;
+    const radius = (0.72 + randomMap() * 0.38) * scale;
+    dummy.position.set(
+      x + Math.cos(angle) * ring * scale,
+      base + crownY * scale,
+      z + Math.sin(angle) * ring * scale
+    );
+    dummy.rotation.set(randomMap() * 0.35, randomMap() * Math.PI * 2, randomMap() * 0.35);
+    dummy.scale.set(radius * (0.9 + randomMap() * 0.3), radius * (0.78 + randomMap() * 0.25), radius);
+    dummy.updateMatrix();
+    foliage.setMatrixAt(foliageCount, dummy.matrix);
+    const shade = 0.78 + randomMap() * 0.38;
+    foliage.setColorAt(foliageCount, new THREE.Color(shade, shade * (0.98 + randomMap() * 0.06), shade * 0.82));
+    foliageCount++;
+  }
   treesPlaced++;
 }
-trunks.count = canopies.count = canopyTops.count = treesPlaced;
-scene.add(trunks, canopies, canopyTops);
+trunks.count = treesPlaced;
+branches.count = branchCount;
+foliage.count = foliageCount;
+trunks.castShadow = branches.castShadow = foliage.castShadow = true;
+trunks.receiveShadow = branches.receiveShadow = foliage.receiveShadow = true;
+scene.add(trunks, branches, foliage);
 
 // Tiny wildflowers in scattered patches provide color while remaining inexpensive to render.
 const flowerGeometry = new THREE.ConeGeometry(0.055, 0.2, 4);
