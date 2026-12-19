@@ -244,6 +244,75 @@ for (let i = 0; i < 58; i++) {
 stones.count = stoneCount;
 scene.add(stones);
 
+// Small instanced woodland trees add landmarks without creating hundreds of draw calls.
+const treeCount = 34;
+const trunks = new THREE.InstancedMesh(
+  new THREE.CylinderGeometry(0.13, 0.2, 2.35, 5),
+  new THREE.MeshLambertMaterial({ color: 0x68452e, flatShading: true }),
+  treeCount
+);
+const canopies = new THREE.InstancedMesh(
+  new THREE.IcosahedronGeometry(1.18, 1),
+  new THREE.MeshLambertMaterial({ color: 0x4d7939, flatShading: true }),
+  treeCount
+);
+const canopyTops = new THREE.InstancedMesh(
+  new THREE.IcosahedronGeometry(0.78, 1),
+  new THREE.MeshLambertMaterial({ color: 0x638d43, flatShading: true }),
+  treeCount
+);
+let treesPlaced = 0;
+for (let i = 0; i < treeCount; i++) {
+  const x = randomMap() * 88 - 44;
+  const z = randomMap() * 88 - 44;
+  if (Math.hypot(x, z) < 12) continue;
+  const base = terrainHeight(x, z);
+  const scale = 0.82 + randomMap() * 0.55;
+  dummy.position.set(x, base + 1.15 * scale, z);
+  dummy.rotation.set(0, randomMap() * Math.PI * 2, 0);
+  dummy.scale.set(scale, scale, scale);
+  dummy.updateMatrix();
+  trunks.setMatrixAt(treesPlaced, dummy.matrix);
+  dummy.position.set(x, base + 2.75 * scale, z);
+  dummy.scale.set(1.05 * scale, 1.05 * scale, 1.05 * scale);
+  dummy.updateMatrix();
+  canopies.setMatrixAt(treesPlaced, dummy.matrix);
+  canopies.setColorAt(treesPlaced, new THREE.Color().setHSL(0.27 + randomMap() * 0.055, 0.34 + randomMap() * 0.16, 0.31 + randomMap() * 0.1));
+  dummy.position.set(x + 0.12 * scale, base + 3.35 * scale, z - 0.06 * scale);
+  dummy.scale.set(0.78 * scale, 0.78 * scale, 0.78 * scale);
+  dummy.updateMatrix();
+  canopyTops.setMatrixAt(treesPlaced, dummy.matrix);
+  canopyTops.setColorAt(treesPlaced, new THREE.Color().setHSL(0.27 + randomMap() * 0.05, 0.38, 0.39 + randomMap() * 0.08));
+  treesPlaced++;
+}
+trunks.count = canopies.count = canopyTops.count = treesPlaced;
+scene.add(trunks, canopies, canopyTops);
+
+// Tiny wildflowers in scattered patches provide color while remaining inexpensive to render.
+const flowerGeometry = new THREE.ConeGeometry(0.055, 0.2, 4);
+const flowers = new THREE.InstancedMesh(
+  flowerGeometry,
+  new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }),
+  140
+);
+let flowerCount = 0;
+for (let i = 0; i < 140; i++) {
+  const x = randomMap() * 90 - 45;
+  const z = randomMap() * 90 - 45;
+  if (Math.hypot(x, z) < 5) continue;
+  dummy.position.set(x, terrainHeight(x, z) + 0.1, z);
+  dummy.rotation.set(0, randomMap() * Math.PI * 2, 0);
+  const scale = 0.55 + randomMap() * 0.65;
+  dummy.scale.set(scale, scale, scale);
+  dummy.updateMatrix();
+  flowers.setMatrixAt(flowerCount, dummy.matrix);
+  const palette = [0xf1df9b, 0xe9a6a2, 0xe8e5d3, 0xd9b4e8];
+  flowers.setColorAt(flowerCount, new THREE.Color(palette[Math.floor(randomMap() * palette.length)]));
+  flowerCount++;
+}
+flowers.count = flowerCount;
+scene.add(flowers);
+
 // Simple, readable block-style explorer.
 const player = new THREE.Group();
 const skin = new THREE.MeshLambertMaterial({ color: 0xd6a477 });
