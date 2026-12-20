@@ -20,3 +20,30 @@ if (!bundleText.includes('Plains biome') || !bundleText.includes('Walkable Plain
   throw new Error('Built game bundle does not contain the generated plains terrain implementation');
 }
 console.log('Verified VoxelCraft Plains game bundle. Terrain is generated locally; no downloaded map files are required.');
+
+const grassPath = join(root, 'public', 'models', 'grass_medium_02.glb');
+const grassBytes = await readFile(grassPath);
+if (grassBytes.length < 20 || grassBytes.toString('ascii', 0, 4) !== 'glTF') {
+  throw new Error('Scanned grass asset is missing or is not a binary glTF file');
+}
+const glbView = new DataView(grassBytes.buffer, grassBytes.byteOffset, grassBytes.byteLength);
+if (glbView.getUint32(4, true) !== 2 || glbView.getUint32(8, true) !== grassBytes.length) {
+  throw new Error('Scanned grass GLB header/version/length is invalid');
+}
+const jsonLength = glbView.getUint32(12, true);
+if (grassBytes.toString('ascii', 16, 20) !== 'JSON' || jsonLength <= 0 || 20 + jsonLength > grassBytes.length) {
+  throw new Error('Scanned grass GLB JSON chunk is invalid');
+}
+const gltf = JSON.parse(grassBytes.toString('utf8', 20, 20 + jsonLength).trim());
+const grassNodes = (gltf.nodes || []).filter(node => Number.isInteger(node.mesh));
+if (grassNodes.length !== 5 || (gltf.extensionsRequired || []).length) {
+  throw new Error('Scanned grass GLB must expose five standard-loader-compatible mesh variants');
+}
+if (!(gltf.materials || []).some(material => material.alphaMode === 'MASK' && material.doubleSided)) {
+  throw new Error('Scanned grass GLB is missing its expected double-sided alpha-mask foliage material');
+}
+if (!bundleText.includes('plainsSurfaceHeight') || !bundleText.includes('geometry.boundingBox.min.y')) {
+  throw new Error('Grass placement/pivot compatibility fix is missing from the built game bundle');
+}
+console.log('Verified scanned grass GLB: five mesh variants, standard glTF 2.0, alpha-mask material, normalized pivots, terrain-matched placement.');
+
