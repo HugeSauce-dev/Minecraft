@@ -245,6 +245,9 @@ function addCornerMountains(world) {
     rock.castShadow = false;
     rock.receiveShadow = true;
     world.add(rock);
+    // Expand the raycast bounds upward to include the mountain peaks; otherwise
+    // terrain sampling would begin below the upper slopes and miss them.
+    if (terrainBounds) terrainBounds.expandByObject(rock);
     // Register the mountain mesh as walkable terrain so ground-height raycasts
     // follow its real slopes instead of treating the whole peak as a blocked circle.
     terrainMeshes.push(rock);
