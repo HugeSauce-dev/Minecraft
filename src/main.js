@@ -114,12 +114,12 @@ function createPlainsGroundTexture() {
 function createMossPbrMaps() {
   // Multi-scale, tileable noise produces irregular colonies rather than a repeating green carpet.
   const size = 512;
-  const canvases = Array.from({ length: 4 }, () => {
+  const canvases = Array.from({ length: 5 }, () => {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = size;
     return canvas;
   });
-  const [colorCanvas, normalCanvas, roughCanvas, alphaCanvas] = canvases;
+  const [colorCanvas, normalCanvas, roughCanvas, alphaCanvas, heightCanvas] = canvases;
   const contexts = canvases.map(canvas => canvas.getContext('2d'));
   const images = contexts.map(ctx => ctx.createImageData(size, size));
   const heights = new Float32Array(size * size);
@@ -160,6 +160,10 @@ function createMossPbrMaps() {
       const rough = 205 + (grain - 0.5) * 28 + (fine - 0.5) * 12;
       images[2].data[p] = images[2].data[p + 1] = images[2].data[p + 2] = rough;
       images[2].data[p + 3] = 255;
+      // Grayscale height map adds fine raised/recessed moss structure through bump mapping.
+      const microHeight = THREE.MathUtils.clamp(128 + height * 105 + (fine - 0.5) * 42 + (grain - 0.5) * 18, 0, 255);
+      images[4].data[p] = images[4].data[p + 1] = images[4].data[p + 2] = microHeight;
+      images[4].data[p + 3] = 255;
     }
   }
   for (let y = 0; y < size; y++) {
@@ -193,7 +197,8 @@ function createMossPbrMaps() {
     color: makeTexture(colorCanvas, THREE.SRGBColorSpace),
     normal: makeTexture(normalCanvas),
     roughness: makeTexture(roughCanvas),
-    alpha: makeTexture(alphaCanvas)
+    alpha: makeTexture(alphaCanvas),
+    height: makeTexture(heightCanvas)
   };
 }
 
@@ -202,8 +207,10 @@ function addMossGroundCover(world, terrainGeometry, random) {
   const mossSurface = new THREE.Mesh(terrainGeometry, new THREE.MeshStandardMaterial({
     map: maps.color,
     normalMap: maps.normal,
-    normalScale: new THREE.Vector2(0.28, 0.28),
+    normalScale: new THREE.Vector2(0.48, 0.48),
     roughnessMap: maps.roughness,
+    bumpMap: maps.height,
+    bumpScale: 0.045,
     alphaMap: maps.alpha,
     alphaTest: 0.48,
     roughness: 1,
