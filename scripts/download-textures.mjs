@@ -47,6 +47,7 @@ const mapNames = {
   normal: /_NormalGL\.jpg$/i,
   roughness: /_Roughness\.jpg$/i,
   ao: /_AmbientOcclusion\.jpg$/i,
+  height: /_(Displacement|Height)\.jpg$/i,
   opacity: /_Opacity\.jpg$/i
 };
 
