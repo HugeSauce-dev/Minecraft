@@ -148,20 +148,20 @@ function createMossPbrMaps() {
       const coverage = THREE.MathUtils.smoothstep(colony + (fine - 0.5) * 0.10, 0.53, 0.69);
       const height = (macro - 0.5) * 0.75 + (meso - 0.5) * 0.30 + (fine - 0.5) * 0.12;
       heights[i] = height;
-      const variation = (fine - 0.5) * 17 + (grain - 0.5) * 7;
-      // Muted olive, forest and yellow-green flecks; avoid saturated cartoon greens.
-      images[0].data[p] = THREE.MathUtils.clamp(77 + height * 20 + variation, 0, 255);
-      images[0].data[p + 1] = THREE.MathUtils.clamp(103 + height * 34 + variation * 1.2, 0, 255);
-      images[0].data[p + 2] = THREE.MathUtils.clamp(56 + height * 17 + variation * 0.55, 0, 255);
+      const variation = (fine - 0.5) * 13 + (grain - 0.5) * 5;
+      // Grass-matched meadow greens: echo the turf base and blade palette without a yellow-olive cast.
+      images[0].data[p] = THREE.MathUtils.clamp(82 + height * 15 + variation, 0, 255);
+      images[0].data[p + 1] = THREE.MathUtils.clamp(107 + height * 25 + variation * 1.15, 0, 255);
+      images[0].data[p + 2] = THREE.MathUtils.clamp(61 + height * 14 + variation * 0.85, 0, 255);
       images[0].data[p + 3] = 255;
       const alpha = THREE.MathUtils.clamp((coverage - 0.10) * 1.45, 0, 1);
       images[3].data[p] = images[3].data[p + 1] = images[3].data[p + 2] = alpha * 255;
       images[3].data[p + 3] = 255;
-      const rough = 205 + (grain - 0.5) * 28 + (fine - 0.5) * 12;
+      // Dry, matte vegetation response; slightly rougher and more varied like the grass blades.\n      const rough = 224 + (grain - 0.5) * 24 + (fine - 0.5) * 10;
       images[2].data[p] = images[2].data[p + 1] = images[2].data[p + 2] = rough;
       images[2].data[p + 3] = 255;
       // Grayscale height map adds fine raised/recessed moss structure through bump mapping.
-      const microHeight = THREE.MathUtils.clamp(128 + height * 105 + (fine - 0.5) * 42 + (grain - 0.5) * 18, 0, 255);
+      // Fine, soft turf relief rather than chunky, rocky moss bumps.\n      const microHeight = THREE.MathUtils.clamp(128 + height * 78 + (fine - 0.5) * 34 + (grain - 0.5) * 14, 0, 255);
       images[4].data[p] = images[4].data[p + 1] = images[4].data[p + 2] = microHeight;
       images[4].data[p + 3] = 255;
     }
@@ -207,10 +207,10 @@ function addMossGroundCover(world, terrainGeometry, random) {
   const mossSurface = new THREE.Mesh(terrainGeometry, new THREE.MeshStandardMaterial({
     map: maps.color,
     normalMap: maps.normal,
-    normalScale: new THREE.Vector2(0.48, 0.48),
+    normalScale: new THREE.Vector2(0.34, 0.34),
     roughnessMap: maps.roughness,
     bumpMap: maps.height,
-    bumpScale: 0.045,
+    bumpScale: 0.028,
     alphaMap: maps.alpha,
     alphaTest: 0.48,
     roughness: 1,
