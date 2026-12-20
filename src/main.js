@@ -316,16 +316,43 @@ const modelLoader = new GLTFLoader()
   .setMeshoptDecoder(MeshoptDecoder);
 const grassDummy = new THREE.Object3D();
 
-function buildInstancedModel(modelScene, placements, label) {
+function buildInstancedModel(modelScene, placements, label, options = {}) {
   modelScene.updateMatrixWorld(true);
   const meshes = [];
+  // Asset packs often have inconsistent origins and real-world unit scales.
+  // Normalize rock models as a whole before instancing so every variant is
+  // centered, rests on the terrain, and has a predictable visible size.
+  let assetTransform = new THREE.Matrix4();
+  if (options.normalizeTo) {
+    const bounds = new THREE.Box3().setFromObject(modelScene);
+    if (!bounds.isEmpty()) {
+      const size = bounds.getSize(new THREE.Vector3());
+      const center = bounds.getCenter(new THREE.Vector3());
+      const largestAxis = Math.max(size.x, size.y, size.z);
+      if (largestAxis > 0.0001) {
+        const factor = options.normalizeTo / largestAxis;
+        assetTransform = new THREE.Matrix4()
+          .makeTranslation(-center.x * factor, -bounds.min.y * factor, -center.z * factor)
+          .multiply(new THREE.Matrix4().makeScale(factor, factor, factor));
+      }
+    }
+  }
   modelScene.traverse((node) => {
     if (!node.isMesh || !node.geometry) return;
     const geometry = node.geometry.clone();
-    geometry.applyMatrix4(node.matrixWorld);
+    geometry.applyMatrix4(assetTransform.clone().multiply(node.matrixWorld));
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
-    const materials = Array.isArray(node.material) ? node.material.map((m) => m.clone()) : node.material.clone();
+    const tuneMaterial = (source) => {
+      const material = source.clone();
+      if (options.rockSurface) {
+        material.roughness = Math.max(material.roughness ?? 0, 0.88);
+        material.metalness = 0;
+        material.envMapIntensity = 0.35;
+      }
+      return material;
+    };
+    const materials = Array.isArray(node.material) ? node.material.map(tuneMaterial) : tuneMaterial(node.material);
     const mesh = new THREE.InstancedMesh(geometry, materials, placements.length);
     mesh.name = label;
     mesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);
@@ -464,11 +491,11 @@ async function addRockModels() {
       if (Math.hypot(x, z) < 5) continue;
       const scale = asset.min + randomMap() * (asset.max - asset.min);
       placements.push({ x, y: terrainHeight(x, z), z, scale, yaw: randomMap() * Math.PI * 2 });
-      mapObstacles.push({ x, z, radius: 0.55 * scale + 0.18 });
+      mapObstacles.push({ x, z, radius: 0.9 * scale + 0.12 });
     }
     try {
       const model = await loadModel(asset.url);
-      buildInstancedModel(model, placements, asset.url.split('/').pop());
+      buildInstancedModel(model, placements, asset.url.split('/').pop(), { normalizeTo: 1.8, rockSurface: true });
     } catch (error) {
       console.warn(`Could not load ${asset.url}; using procedural rock fallback.`, error);
       addProceduralRockFallback(placements);
