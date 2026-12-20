@@ -674,23 +674,43 @@ window.addEventListener('resize', resize);
 resize();
 
 let previousFrame = 0;
+let gaitPhase = 0;
+let gaitBlend = 0;
+let bodyBob = 0;
 function animate(time = 0) {
   requestAnimationFrame(animate);
   const delta = Math.min((time - previousFrame) / 1000 || 0, 0.05);
   previousFrame = time;
   const moveLength = mapReady ? Math.hypot(moveInput.x, moveInput.y) : 0;
-  const walkCycle = time * 0.0095;
-  const walkAmount = moveLength > 0.08 ? Math.min(1, moveLength) : 0;
+  const moving = moveLength > 0.08;
+  const moveAmount = moving ? Math.min(1, moveLength) : 0;
+  // Advance the gait by distance travelled, not wall-clock time, so the feet
+  // don't skate when the joystick is only slightly pushed.
+  gaitPhase += delta * (moving ? 7.2 + moveAmount * 2.0 : 0);
+  const blendTarget = moving ? moveAmount : 0;
+  gaitBlend = THREE.MathUtils.damp(gaitBlend, blendTarget, 10, delta);
+  const stride = Math.sin(gaitPhase);
+  const oppositeStride = Math.sin(gaitPhase + Math.PI);
+  const doubleStep = Math.abs(Math.cos(gaitPhase * 2));
+  const idleBreath = Math.sin(time * 0.0018) * 0.004;
+  bodyBob = THREE.MathUtils.damp(bodyBob, moving ? doubleStep * 0.035 * gaitBlend : 0, 12, delta);
+
+  // Opposing arm/leg swing, softer at low speed, with a small natural arm lag.
   legPivots.forEach((limb, index) => {
-    limb.rotation.x = Math.sin(walkCycle + index * Math.PI) * 0.62 * walkAmount;
+    const phase = index === 0 ? stride : oppositeStride;
+    limb.rotation.x = phase * 0.48 * gaitBlend;
+    limb.rotation.z = (index === 0 ? -1 : 1) * 0.012 * gaitBlend;
   });
   armPivots.forEach((limb, index) => {
-    limb.rotation.x = -Math.sin(walkCycle + index * Math.PI) * 0.42 * walkAmount;
-    limb.rotation.z = (index === 0 ? -1 : 1) * 0.035;
+    const phase = index === 0 ? oppositeStride : stride;
+    limb.rotation.x = phase * 0.34 * gaitBlend - 0.035;
+    limb.rotation.z = (index === 0 ? -1 : 1) * (0.025 + gaitBlend * 0.025);
   });
-  torso.position.y = 1.17 + (walkAmount ? Math.abs(Math.sin(walkCycle * 2)) * 0.018 : 0);
+  head.rotation.x = -0.025 + Math.sin(gaitPhase * 2) * 0.012 * gaitBlend;
+  head.rotation.z = Math.sin(gaitPhase) * 0.018 * gaitBlend;
 
-  if (moveLength > 0.08) {
+  let desiredFacing = player.rotation.y;
+  if (moving) {
     const forwardX = -Math.sin(yaw);
     const forwardZ = -Math.cos(yaw);
     const rightX = Math.cos(yaw);
@@ -698,22 +718,25 @@ function animate(time = 0) {
     const moveX = rightX * moveInput.x + forwardX * -moveInput.y;
     const moveZ = rightZ * moveInput.x + forwardZ * -moveInput.y;
     const magnitude = Math.hypot(moveX, moveZ) || 1;
-    const speed = 5.2 * Math.min(1, moveLength);
-    // Keep the player 10 m inside the actual imported terrain footprint.
-    // The source map is rectangular (32 × 26 m); do not assume a square world.
+    const speed = 4.4 * Math.min(1, moveLength);
     const boundaryX = terrainBounds ? Math.max(0, Math.min(Math.abs(terrainBounds.min.x), Math.abs(terrainBounds.max.x)) - 10) : WORLD_PROP_LIMIT;
     const boundaryZ = terrainBounds ? Math.max(0, Math.min(Math.abs(terrainBounds.min.z), Math.abs(terrainBounds.max.z)) - 10) : WORLD_PROP_LIMIT;
     const nextX = THREE.MathUtils.clamp(player.position.x + (moveX / magnitude) * speed * delta, -boundaryX, boundaryX);
     const nextZ = THREE.MathUtils.clamp(player.position.z + (moveZ / magnitude) * speed * delta, -boundaryZ, boundaryZ);
-    // Resolve each axis separately so the player can slide along tree trunks.
     if (canOccupyMapPosition(nextX, player.position.z)) player.position.x = nextX;
     if (canOccupyMapPosition(player.position.x, nextZ)) player.position.z = nextZ;
-    player.rotation.y = Math.atan2(moveX, moveZ);
+    desiredFacing = Math.atan2(moveX, moveZ);
   }
+  // Smooth turns instead of snapping the whole character to a new heading.
+  const turnDelta = Math.atan2(Math.sin(desiredFacing - player.rotation.y), Math.cos(desiredFacing - player.rotation.y));
+  player.rotation.y += turnDelta * (1 - Math.exp(-12 * delta));
+
   if (mapReady) {
     const groundY = terrainHeight(player.position.x, player.position.z);
-    // Ignore missed samples; never move the player to world Y=0.
-    if (Number.isFinite(groundY)) player.position.y = groundY + 0.18;
+    if (Number.isFinite(groundY)) {
+      // Tiny gait bounce and idle breathing are layered over terrain-following feet.
+      player.position.y = groundY + 0.18 + bodyBob + idleBreath;
+    }
     target.set(player.position.x, player.position.y + 1.35, player.position.z);
     updateCamera();
   }
