@@ -269,32 +269,58 @@ async function loadPlainsBiome() {
       updateCamera();
     }
 
-    // Add a lightweight procedural 3D grass layer immediately. This guarantees
-    // visible ground-cover even if the scanned GLB fails or loads slowly.
-    // Each tuft is three crossed, tapered blades in one instanced draw call.
+    // Mobile-first procedural 3D grass ground cover.
+    // Each instanced tuft contains six curved, tapered blades with vertex
+    // shading. One draw call renders the entire layer; no per-frame updates,
+    // shadows, transparency sorting, or external downloads are required.
     {
       const bladeVertices = [];
+      const bladeColors = [];
       const bladeIndices = [];
-      const bladeHeight = 0.58;
-      for (let blade = 0; blade < 3; blade++) {
-        const angle = blade * Math.PI / 3;
-        const dx = Math.cos(angle) * 0.075;
-        const dz = Math.sin(angle) * 0.075;
+      const bladeHeight = 0.68;
+      const bladePalette = [0x42652b, 0x628b37, 0x82a94a];
+      const pushVertex = (x, y, z, colorHex) => {
+        bladeVertices.push(x, y, z);
+        const c = new THREE.Color(colorHex);
+        bladeColors.push(c.r, c.g, c.b);
+      };
+      for (let blade = 0; blade < 6; blade++) {
+        const angle = blade * Math.PI / 3 + 0.13;
+        const forwardX = Math.cos(angle);
+        const forwardZ = Math.sin(angle);
+        const sideX = -forwardZ;
+        const sideZ = forwardX;
+        const bend = 0.12 + (blade % 3) * 0.035;
         const base = bladeVertices.length / 3;
-        bladeVertices.push(
-          -dx, 0, -dz,
-           dx, 0,  dz,
-           dx * 0.18, bladeHeight, dz * 0.18
+        // Broad base, narrowed middle, and a pointed, gently leaning tip.
+        const sections = [
+          { y: 0, width: 0.070, lean: 0, tone: bladePalette[0] },
+          { y: bladeHeight * 0.48, width: 0.043, lean: bend * 0.45, tone: bladePalette[1] },
+          { y: bladeHeight, width: 0.002, lean: bend, tone: bladePalette[2] }
+        ];
+        for (const section of sections) {
+          const cx = forwardX * section.lean;
+          const cz = forwardZ * section.lean;
+          pushVertex(cx - sideX * section.width, section.y, cz - sideZ * section.width, section.tone);
+          pushVertex(cx + sideX * section.width, section.y, cz + sideZ * section.width, section.tone);
+        }
+        bladeIndices.push(
+          base, base + 1, base + 2,
+          base + 1, base + 3, base + 2,
+          base + 2, base + 3, base + 4,
+          base + 3, base + 5, base + 4
         );
-        bladeIndices.push(base, base + 1, base + 2);
       }
       const bladeGeometry = new THREE.BufferGeometry();
       bladeGeometry.setAttribute('position', new THREE.Float32BufferAttribute(bladeVertices, 3));
+      bladeGeometry.setAttribute('color', new THREE.Float32BufferAttribute(bladeColors, 3));
       bladeGeometry.setIndex(bladeIndices);
       bladeGeometry.computeVertexNormals();
       const bladeMaterial = new THREE.MeshStandardMaterial({
-        color: 0xffffff, vertexColors: true, side: THREE.DoubleSide,
-        roughness: 1, metalness: 0
+        vertexColors: true,
+        side: THREE.DoubleSide,
+        roughness: 1,
+        metalness: 0
       });
       const tuftCount = 9000;
       const groundCover = new THREE.InstancedMesh(bladeGeometry, bladeMaterial, tuftCount);
@@ -302,8 +328,9 @@ async function loadPlainsBiome() {
       const tuftColor = new THREE.Color();
       for (let i = 0; i < tuftCount; i++) {
         let x, z;
-        if (random() < 0.72) {
-          const radius = Math.sqrt(random()) * 58;
+        if (random() < 0.88) {
+          // Concentrate dense, readable grass around the playable area.
+          const radius = Math.sqrt(random()) * 38;
           const angle = random() * Math.PI * 2;
           x = Math.cos(angle) * radius;
           z = Math.sin(angle) * radius;
@@ -312,20 +339,21 @@ async function loadPlainsBiome() {
           z = (random() - 0.5) * (WORLD_SIZE - 20);
         }
         const y = plainsSurfaceHeight(x, z);
-        dummy.position.set(x, y + 0.018, z);
-        const scale = 0.72 + random() * 0.78;
-        dummy.scale.set(scale, scale * (0.72 + random() * 0.55), scale);
+        dummy.position.set(x, y + 0.012, z);
+        const scale = 0.78 + random() * 0.62;
+        dummy.scale.set(scale, scale * (0.78 + random() * 0.38), scale);
         dummy.rotation.set(0, random() * Math.PI * 2, 0);
         dummy.updateMatrix();
         groundCover.setMatrixAt(i, dummy.matrix);
-        const green = 0.72 + random() * 0.48;
-        tuftColor.setRGB(0.38 * green, 0.68 * green, 0.24 * green);
+        const variation = 0.82 + random() * 0.32;
+        tuftColor.setRGB(variation, variation, variation);
         groundCover.setColorAt(i, tuftColor);
       }
       groundCover.instanceMatrix.needsUpdate = true;
       if (groundCover.instanceColor) groundCover.instanceColor.needsUpdate = true;
-      groundCover.name = 'Visible procedural 3D grass ground cover';
+      groundCover.name = 'Mobile optimized curved 3D grass ground cover';
       world.add(groundCover);
+      console.info('Created mobile grass ground cover:', tuftCount, 'tufts, six curved blades per tuft');
     }
 
     if (status) status.textContent = 'Terrain ready · loading scanned grass…';
