@@ -253,6 +253,23 @@ async function loadPlainsBiome() {
     world.add(ground);
     terrainMeshes.push(ground);
 
+    // Publish the walkable terrain before waiting for optional remote GLB assets.
+    // This lets the renderer show the world immediately, even on slow mobile links.
+    scene.add(world);
+    terrainBounds = new THREE.Box3().setFromObject(ground);
+    if (terrainBounds.isEmpty() || terrainBounds.getSize(new THREE.Vector3()).x < WORLD_SIZE - 0.1 || terrainBounds.getSize(new THREE.Vector3()).z < WORLD_SIZE - 0.1) {
+      throw new Error('Generated plains terrain failed its 260m footprint validation');
+    }
+    mapReady = true;
+    const initialSpawnY = terrainHeight(0, 0);
+    if (Number.isFinite(initialSpawnY)) {
+      player.position.set(0, initialSpawnY + 0.18, 0);
+      player.visible = true;
+      target.set(0, player.position.y + 1.35, 0);
+      updateCamera();
+    }
+    if (status) status.textContent = 'Terrain ready · loading scanned grass…';
+
     // Real Poly Haven Grass Medium 02 (CC0): five scanned grass clump variants.
     // Dense instancing creates a continuous-looking grassland layer with only
     // five draw calls. Grass remains optional so terrain can still load offline.
@@ -431,13 +448,6 @@ async function loadPlainsBiome() {
     stones.instanceMatrix.needsUpdate = true;
     world.add(stones);
 
-    scene.add(world);
-    terrainBounds = new THREE.Box3().setFromObject(ground);
-    if (terrainBounds.isEmpty() || terrainBounds.getSize(new THREE.Vector3()).x < WORLD_SIZE - 0.1) {
-      throw new Error('Generated plains terrain failed its size validation');
-    }
-    mapReady = true;
-
     const spawnCandidates = [{ x: 0, z: 0 }, { x: 8, z: 0 }, { x: -8, z: 0 }, { x: 0, z: 8 }];
     const safeSpawn = spawnCandidates.find(({ x, z }) =>
       mapObstacles.every((obstacle) => {
@@ -457,10 +467,10 @@ async function loadPlainsBiome() {
       : 'Plains terrain ready · scanned grass model failed to load';
     updateCamera();
   } catch (error) {
-    mapReady = false;
-    if (player) player.visible = false;
-    console.error('Plains biome failed to generate:', error);
-    if (status) status.textContent = 'Map failed: ' + (error?.message || 'unknown generation error');
+    console.error('Plains biome detail generation failed:', error);
+    if (status) status.textContent = mapReady
+      ? 'Terrain playable · some details failed to load'
+      : 'Map failed: ' + (error?.message || 'unknown generation error');
   }
 }
 
