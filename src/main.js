@@ -46,7 +46,7 @@ function terrainHeight(x, z) {
   terrainRaycaster.near = 0;
   terrainRaycaster.far = terrainBounds ? terrainBounds.max.y - terrainBounds.min.y + 80 : 260;
   const hits = terrainRaycaster.intersectObject(terrainMesh, false);
-  return hits.length ? hits[0].point.y : 0;
+  return hits.length ? hits[0].point.y : null;
 }
 async function loadHighlandTrail() {
   const status = document.querySelector('.map-status');
@@ -128,13 +128,18 @@ async function loadHighlandTrail() {
     if (!Number.isFinite(terrainBounds.min.y) || terrainBounds.isEmpty()) throw new Error('Terrain surface has invalid world bounds');
     if (player) {
       const spawnCandidates = [[0, 0], [0, 4], [4, 0], [0, -4], [-4, 0], [6, 6], [-6, 6], [6, -6], [-6, -6]];
-      const safeSpawn = spawnCandidates.find(([x, z]) => mapObstacles.every((obstacle) => {
-        const dx = x - obstacle.x;
-        const dz = z - obstacle.z;
-        const minimum = 0.38 + obstacle.radius;
-        return dx * dx + dz * dz >= minimum * minimum;
-      })) || [0, 0];
-      player.position.set(safeSpawn[0], terrainHeight(safeSpawn[0], safeSpawn[1]), safeSpawn[1]);
+      const safeSpawn = spawnCandidates
+        .filter(([x, z]) => mapObstacles.every((obstacle) => {
+          const dx = x - obstacle.x;
+          const dz = z - obstacle.z;
+          const minimum = 0.38 + obstacle.radius;
+          return dx * dx + dz * dz >= minimum * minimum;
+        }))
+        .map(([x, z]) => ({ x, z, groundY: terrainHeight(x, z) }))
+        .find(candidate => Number.isFinite(candidate.groundY));
+      if (!safeSpawn) throw new Error('Could not find a spawn point on the walkable terrain surface');
+      // Player origin is at the feet; place it slightly above the raycast hit to avoid clipping.
+      player.position.set(safeSpawn.x, safeSpawn.groundY + 0.08, safeSpawn.z);
       target.set(player.position.x, player.position.y + 1.35, player.position.z);
     }
     if (status) status.textContent = 'Highland Trail ready';
@@ -330,7 +335,9 @@ function animate(time = 0) {
     if (canOccupyMapPosition(player.position.x, nextZ)) player.position.z = nextZ;
     player.rotation.y = Math.atan2(moveX, moveZ);
   }
-  player.position.y = terrainHeight(player.position.x, player.position.z);
+  const groundY = terrainHeight(player.position.x, player.position.z);
+  // Never snap the player to world Y=0 when a terrain ray misses an edge or steep face.
+  if (Number.isFinite(groundY)) player.position.y = groundY + 0.08;
   target.set(player.position.x, player.position.y + 1.35, player.position.z);
   updateCamera();
   renderer.render(scene, camera);
