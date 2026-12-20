@@ -46,17 +46,14 @@ const terrainRaycaster = new THREE.Raycaster();
 const terrainDown = new THREE.Vector3(0, -1, 0);
 
 function plainsHeight(x, z) {
-  // Restore visible 3D relief across the 260m plains without turning it into mountains.
-  // Several broad wavelengths overlap so hills remain organic rather than repeated ridges.
-  const broad = Math.sin(x * 0.010 + Math.sin(z * 0.007) * 0.8) * 5.8
-    + Math.cos(z * 0.013 - x * 0.006) * 3.9;
-  const rolling = Math.sin((x * 0.72 - z * 0.31) * 0.017 + Math.sin(z * 0.012) * 0.55) * 2.1
-    + Math.cos((z * 0.82 + x * 0.24) * 0.021) * 1.45;
-  const medium = Math.sin((x + z * 0.72) * 0.026) * 1.05
-    + Math.cos((x * 0.65 - z) * 0.031) * 0.68;
+  // Broad, shallow landforms with overlapping natural scales.
+  const broad = Math.sin(x * 0.010 + Math.sin(z * 0.007) * 0.8) * 2.15
+    + Math.cos(z * 0.013 - x * 0.006) * 1.45;
+  const medium = Math.sin((x + z * 0.72) * 0.026) * 0.62
+    + Math.cos((x * 0.65 - z) * 0.031) * 0.38;
   const fine = Math.sin(x * 0.085 + Math.cos(z * 0.071)) * 0.10
     + Math.cos(z * 0.093 - x * 0.052) * 0.08;
-  return 2.2 + broad + rolling + medium + fine;
+  return 1.1 + broad + medium + fine;
 }
 
 function terrainHeight(x, z) {
