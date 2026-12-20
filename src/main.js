@@ -585,7 +585,6 @@ function updateVoxelChunks(force = false) {
   for(let dz=-VOXEL_RENDER_RADIUS;dz<=VOXEL_RENDER_RADIUS;dz++) {
     for(let dx=-VOXEL_RENDER_RADIUS;dx<=VOXEL_RENDER_RADIUS;dx++) {
       const key=voxelChunkKey(cx+dx,cz+dz);
-      wanted.add(key);
       if(!voxelChunks.has(key) && !voxelChunkQueue.some(item=>item.key===key)) {
         voxelChunkQueue.push({cx:cx+dx,cz:cz+dz,key});
       }
