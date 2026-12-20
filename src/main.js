@@ -17,7 +17,7 @@ renderer.toneMappingExposure = 1.12;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.domElement.className = 'map-canvas';
-renderer.domElement.setAttribute('aria-label', 'Interactive 360 by 360 meter grassland map');
+renderer.domElement.setAttribute('aria-label', 'Interactive 360 by 360 meter Highland Trail map');
 app.prepend(renderer.domElement);
 
 scene.add(new THREE.HemisphereLight(0xe8f5ff, 0x76634b, 1.65));
@@ -36,29 +36,38 @@ scene.add(sun);
 const mapObstacles = [];
 let player = null;
 let terrainMesh = null;
+let terrainBounds = null;
 const terrainRaycaster = new THREE.Raycaster();
 const terrainDown = new THREE.Vector3(0, -1, 0);
 function terrainHeight(x, z) {
   if (!terrainMesh) return 0;
-  terrainRaycaster.set(new THREE.Vector3(x, 120, z), terrainDown);
+  const rayTop = terrainBounds ? terrainBounds.max.y + 40 : 120;
+  terrainRaycaster.set(new THREE.Vector3(x, rayTop, z), terrainDown);
   terrainRaycaster.near = 0;
-  terrainRaycaster.far = 260;
+  terrainRaycaster.far = terrainBounds ? terrainBounds.max.y - terrainBounds.min.y + 80 : 260;
   const hits = terrainRaycaster.intersectObject(terrainMesh, false);
   return hits.length ? hits[0].point.y : 0;
 }
 async function loadHighlandTrail() {
   const status = document.querySelector('.map-status');
   try {
-    status.textContent = 'Loading Highland Trail…';
-    const loader = new GLTFLoader();
+    if (status) status.textContent = 'Loading Highland Trail…';
     const mapUrl = new URL('/models/highland-trail.glb', window.location.origin).href;
-    const mapCheck = await fetch(mapUrl, { method: 'HEAD', cache: 'no-store' });
-    if (!mapCheck.ok) throw new Error('Map file /models/highland-trail.glb is missing from the deployed site (HTTP ' + mapCheck.status + ')');
-    const gltf = await loader.loadAsync(mapUrl);
+    const response = await fetch(mapUrl, { cache: 'force-cache' });
+    if (!response.ok) throw new Error('Could not fetch /models/highland-trail.glb (HTTP ' + response.status + ')');
+    const modelBytes = await response.arrayBuffer();
+    if (modelBytes.byteLength < 20 || new DataView(modelBytes).getUint32(0, true) !== 0x46546c67) {
+      throw new Error('The deployed /models/highland-trail.glb is not a valid GLB file (received ' + modelBytes.byteLength + ' bytes)');
+    }
+    const loader = new GLTFLoader();
+    const gltf = await loader.parseAsync(modelBytes, new URL('/', window.location.origin).href);
     const mapRoot = gltf.scene;
-    // Preserve vertical relief while fitting the 32 × 26 m source into the 360 m game boundary.
+    // Fit the source terrain footprint to the 360 m play boundary, then ground it from its real bounds.
     mapRoot.scale.set(360 / 32, 1, 360 / 26);
-    mapRoot.position.y = 1.15;
+    mapRoot.position.set(0, 0, 0);
+    mapRoot.updateMatrixWorld(true);
+    const sourceBounds = new THREE.Box3().setFromObject(mapRoot);
+    mapRoot.position.y -= sourceBounds.min.y;
     mapRoot.updateMatrixWorld(true);
     mapRoot.traverse((node) => {
       if (!node.isMesh || !node.geometry) return;
@@ -80,6 +89,9 @@ async function loadHighlandTrail() {
     if (!terrainMesh) throw new Error('Walkable terrain surface was missing from Highland Trail GLB');
     terrainMesh.updateWorldMatrix(true, false);
     scene.add(mapRoot);
+    mapRoot.updateMatrixWorld(true);
+    terrainBounds = new THREE.Box3().setFromObject(terrainMesh);
+    if (!Number.isFinite(terrainBounds.min.y) || terrainBounds.isEmpty()) throw new Error('Terrain surface has invalid world bounds');
     if (player) {
       const spawnCandidates = [[0, 0], [0, 4], [4, 0], [0, -4], [-4, 0], [6, 6], [-6, 6], [6, -6], [-6, -6]];
       const safeSpawn = spawnCandidates.find(([x, z]) => mapObstacles.every((obstacle) => {
@@ -124,9 +136,6 @@ playerPart(0.3, 0.16, 0.38, boots, -0.2, 0.08, 0.04);
 playerPart(0.3, 0.16, 0.38, boots, 0.2, 0.08, 0.04);
 player.position.set(0, terrainHeight(0, 0), 0);
 scene.add(player);
-
-// Load the verified 3D map after the player and camera controls exist.
-loadHighlandTrail();
 
 const moveInput = { x: 0, y: 0 };
 const joystick = document.querySelector('.joystick');
@@ -207,6 +216,9 @@ viewToggle.addEventListener('click', () => {
   updateCamera();
 });
 updateCamera();
+
+// Load after the camera target and player controls have been initialized.
+loadHighlandTrail();
 
 const pointers = new Map();
 let lastX = 0;
