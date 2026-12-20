@@ -505,6 +505,15 @@ function buildVoxelChunk(cx, cz) {
   const minY = -12;
   const random = voxelChunkRandom(cx, cz);
   const pos = [], col = [], idx = [];
+  // Cache the 18×18 height sample grid (including a one-block border).
+  // Neighbor heights are reused for all four side checks instead of recomputing noise.
+  const stride = size + 2;
+  const heights = new Int16Array(stride * stride);
+  for(let gz=-1;gz<=size;gz++) {
+    for(let gx=-1;gx<=size;gx++) {
+      heights[(gz+1)*stride+(gx+1)] = voxelTerrainHeight(x0+gx+0.5,z0+gz+0.5)+1;
+    }
+  }
   const quad = (verts, rgb) => {
     const base = pos.length / 3;
     for (const v of verts) { pos.push(v[0], v[1], v[2]); col.push(rgb[0], rgb[1], rgb[2]); }
@@ -512,8 +521,8 @@ function buildVoxelChunk(cx, cz) {
   };
   for (let z = z0; z < z0 + size; z++) {
     for (let x = x0; x < x0 + size; x++) {
-      const h = voxelTerrainHeight(x + 0.5, z + 0.5);
-      const top = h + 1;
+      const localX=x-x0, localZ=z-z0;
+      const top = heights[(localZ+1)*stride+(localX+1)];
       const green = 0.29 + random() * 0.07;
       quad([[x,top,z],[x,top,z+1],[x+1,top,z+1],[x+1,top,z]],
         [green * (0.9 + random() * 0.18), 0.42 + random() * 0.12, 0.18 + random() * 0.06]);
@@ -524,7 +533,7 @@ function buildVoxelChunk(cx, cz) {
         { nx:x-1, nz:z, v:[[x,top,z+1],[x,top,z],[x,minY,z],[x,minY,z+1]] }
       ];
       for (const side of sides) {
-        const neighbor = voxelTerrainHeight(side.nx + 0.5, side.nz + 0.5) + 1;
+        const neighbor = heights[(localZ + 1 + (side.nz-z))*stride + (localX + 1 + (side.nx-x))];
         if (neighbor >= top) continue;
         const wall = side.v.map((v, i) => i >= 2 ? [v[0], Math.max(minY, neighbor), v[2]] : v);
         quad(wall, [0.27 + random() * 0.035, 0.19 + random() * 0.03, 0.105]);
@@ -585,7 +594,8 @@ function updateVoxelChunks() {
 
   // Only rebuild the desired queue when the player enters a different chunk.
   // This avoids sorting and scanning the queue on every rendered frame.
-  if (centerKey !== lastChunkCenterKey) {
+  const centerChanged = centerKey !== lastChunkCenterKey;
+  if (centerChanged) {
     lastChunkCenterKey = centerKey;
     for (let i=voxelChunkQueue.length-1;i>=0;i--) {
       const item=voxelChunkQueue[i];
