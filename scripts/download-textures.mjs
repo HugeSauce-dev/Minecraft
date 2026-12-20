@@ -1,4 +1,4 @@
-import { mkdir, writeFile, rm, cp } from 'node:fs/promises';
+import { mkdir, writeFile, rm } from 'node:fs/promises';
 import { inflateRawSync } from 'node:zlib';
 import { join } from 'node:path';
 
@@ -83,74 +83,4 @@ for (const asset of assets) {
   }
 }
 
-const modelAssets = [
-  {
-    name: 'wild-grass-lod2.glb',
-    url: 'https://tevy.dev/models/grass-clump/v1/lod2.glb'
-  },
-  {
-    name: 'weathered-rock.glb',
-    url: 'https://mint.gg/examples/library-imports/weathered-boulder.glb'
-  },
-  {
-    name: 'rolling-hill.glb',
-    url: 'https://www.innerscene.com/api/library/rolling-hill-a32dcfff/download',
-    required: true
-  },
-];
-const modelRoot = join(process.cwd(), 'public', 'models');
-await mkdir(modelRoot, { recursive: true });
-// Keep the required CC0 rolling-hill terrain in the production asset bundle.
-await rm(join(modelRoot, 'desert-boulder-set.glb'), { force: true });
-// Remove the redundant high-detail grass model from previous builds.
-await rm(join(modelRoot, 'wild-grass-lod1.glb'), { force: true });
-for (const asset of modelAssets) {
-  const destination = join(modelRoot, asset.name);
-  const staging = join(modelRoot, `${asset.name}.staging`);
-  try {
-    // Innerscene occasionally returns transient 521/5xx errors. Retry the
-    // required terrain download before failing the production build.
-    let response = null;
-    let lastDownloadError = null;
-    for (let attempt = 1; attempt <= 6; attempt++) {
-      try {
-        response = await fetch(asset.url, {
-          redirect: 'follow',
-          headers: {
-            'user-agent': 'VoxelCraft asset builder/1.0',
-            'cache-control': 'no-cache'
-          },
-          signal: AbortSignal.timeout(60000)
-        });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        break;
-      } catch (error) {
-        lastDownloadError = error;
-        response = null;
-        if (attempt < 6) {
-          const delayMs = attempt * 5000;
-          console.warn(`Terrain download attempt ${attempt}/6 failed: ${error.message}. Retrying in ${delayMs / 1000}s.`);
-          await new Promise(resolve => setTimeout(resolve, delayMs));
-        }
-      }
-    }
-    if (!response) throw new Error(`Download failed after 6 attempts: ${lastDownloadError?.message || 'unknown network error'}`);
-    const bytes = Buffer.from(await response.arrayBuffer());
-    if (bytes.length < 100 || bytes.toString('ascii', 0, 4) !== 'glTF') throw new Error('Response is not a valid GLB file');
-    await writeFile(staging, bytes);
-    await rm(destination, { force: true });
-    await import('node:fs/promises').then(({ rename }) => rename(staging, destination));
-    console.log(`Installed model ${asset.name} (${bytes.length} bytes)`);
-  } catch (error) {
-    await rm(staging, { force: true });
-    if (asset.required) throw new Error(`Required terrain model ${asset.name} could not be downloaded: ${error.message}`);
-    console.warn(`Could not download model ${asset.name}: ${error.message}. Runtime fallback remains enabled.`);
-  }
-}
-
-// Serve Basis/KTX2 transcoder files with the game instead of depending on a third-party CDN at runtime.
-const basisSource = join(process.cwd(), 'node_modules', 'three', 'examples', 'jsm', 'libs', 'basis');
-const basisDestination = join(process.cwd(), 'public', 'basis');
-await rm(basisDestination, { recursive: true, force: true });
-await cp(basisSource, basisDestination, { recursive: true });
-console.log('Installed local Basis/KTX2 transcoder files.');
+// No imported terrain, GLB models, or KTX2 decoder assets are required.
