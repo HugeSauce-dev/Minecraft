@@ -109,6 +109,149 @@ function createPlainsGroundTexture() {
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   return texture;
 }
+
+function createMossPbrMaps() {
+  // Procedural, tileable moss PBR set: color, tangent-space normal, roughness and alpha.
+  const size = 512;
+  const colorCanvas = document.createElement('canvas');
+  const normalCanvas = document.createElement('canvas');
+  const roughCanvas = document.createElement('canvas');
+  const alphaCanvas = document.createElement('canvas');
+  for (const canvas of [colorCanvas, normalCanvas, roughCanvas, alphaCanvas]) {
+    canvas.width = canvas.height = size;
+  }
+  const colorCtx = colorCanvas.getContext('2d');
+  const normalCtx = normalCanvas.getContext('2d');
+  const roughCtx = roughCanvas.getContext('2d');
+  const alphaCtx = alphaCanvas.getContext('2d');
+  const colorImage = colorCtx.createImageData(size, size);
+  const normalImage = normalCtx.createImageData(size, size);
+  const roughImage = roughCtx.createImageData(size, size);
+  const alphaImage = alphaCtx.createImageData(size, size);
+  const heights = new Float32Array(size * size);
+  const fract = (v) => v - Math.floor(v);
+  const smoothNoise = (x, y, scale, seed) => {
+    const a = Math.sin((x / scale + seed) * 6.283) * Math.cos((y / scale - seed) * 6.283);
+    const b = Math.sin((x / (scale * 0.47) - seed) * 6.283) * Math.cos((y / (scale * 0.61) + seed) * 6.283);
+    return a * 0.5 + b * 0.25;
+  };
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = y * size + x;
+      const broad = smoothNoise(x, y, 86, 0.17);
+      const medium = smoothNoise(x, y, 27, 0.43);
+      const fine = smoothNoise(x, y, 7, 0.71);
+      const grain = fract(Math.sin((x + 17) * 127.1 + (y + 31) * 311.7) * 43758.5453) - 0.5;
+      const patch = broad * 0.52 + medium * 0.34 + fine * 0.14;
+      const coverage = THREE.MathUtils.smoothstep(patch + 0.16, -0.02, 0.40);
+      const h = patch * 0.72 + fine * 0.20 + grain * 0.035;
+      heights[i] = h;
+      const moss = THREE.MathUtils.clamp(0.72 + h * 0.40 + grain * 0.13, 0.28, 1);
+      const p = i * 4;
+      colorImage.data[p] = 42 + moss * 43;
+      colorImage.data[p + 1] = 67 + moss * 91;
+      colorImage.data[p + 2] = 25 + moss * 39;
+      colorImage.data[p + 3] = 255;
+      const alpha = THREE.MathUtils.clamp((coverage - 0.16) * 1.7, 0, 1);
+      alphaImage.data[p] = alpha * 255;
+      alphaImage.data[p + 1] = alpha * 255;
+      alphaImage.data[p + 2] = alpha * 255;
+      alphaImage.data[p + 3] = 255;
+      const rough = 190 + grain * 20 + fine * 12;
+      roughImage.data[p] = rough;
+      roughImage.data[p + 1] = rough;
+      roughImage.data[p + 2] = rough;
+      roughImage.data[p + 3] = 255;
+    }
+  }
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = y * size + x;
+      const left = heights[y * size + ((x + size - 1) % size)];
+      const right = heights[y * size + ((x + 1) % size)];
+      const up = heights[((y + size - 1) % size) * size + x];
+      const down = heights[((y + 1) % size) * size + x];
+      const nx = (left - right) * 3.0;
+      const ny = (up - down) * 3.0;
+      const length = Math.hypot(nx, ny, 1);
+      const p = i * 4;
+      normalImage.data[p] = (nx / length * 0.5 + 0.5) * 255;
+      normalImage.data[p + 1] = (ny / length * 0.5 + 0.5) * 255;
+      normalImage.data[p + 2] = (1 / length * 0.5 + 0.5) * 255;
+      normalImage.data[p + 3] = 255;
+    }
+  }
+  colorCtx.putImageData(colorImage, 0, 0);
+  normalCtx.putImageData(normalImage, 0, 0);
+  roughCtx.putImageData(roughImage, 0, 0);
+  alphaCtx.putImageData(alphaImage, 0, 0);
+  const makeTexture = (canvas, colorSpace = THREE.NoColorSpace) => {
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = colorSpace;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(104, 104);
+    texture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+    texture.generateMipmaps = true;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    return texture;
+  };
+  return {
+    color: makeTexture(colorCanvas, THREE.SRGBColorSpace),
+    normal: makeTexture(normalCanvas),
+    roughness: makeTexture(roughCanvas),
+    alpha: makeTexture(alphaCanvas)
+  };
+}
+
+function addMossGroundCover(world, terrainGeometry, random) {
+  const maps = createMossPbrMaps();
+  const mossSurface = new THREE.Mesh(terrainGeometry, new THREE.MeshStandardMaterial({
+    map: maps.color,
+    normalMap: maps.normal,
+    normalScale: new THREE.Vector2(0.42, 0.42),
+    roughnessMap: maps.roughness,
+    alphaMap: maps.alpha,
+    alphaTest: 0.42,
+    roughness: 1,
+    metalness: 0,
+    side: THREE.DoubleSide,
+    depthWrite: true
+  }));
+  mossSurface.name = 'Procedural PBR moss carpet over dirt';
+  mossSurface.position.y = 0.018;
+  mossSurface.renderOrder = 1;
+  world.add(mossSurface);
+
+  // Raised, low-poly moss cushions add real silhouette and height without grass blades.
+  const cushionGeometry = new THREE.IcosahedronGeometry(0.42, 1);
+  const cushionMaterial = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 1,
+    metalness: 0,
+    flatShading: true
+  });
+  const count = 3200;
+  const cushions = new THREE.InstancedMesh(cushionGeometry, cushionMaterial, count);
+  cushions.name = 'Instanced raised 3D moss cushions';
+  const dummy = new THREE.Object3D();
+  const palette = [0x557b35, 0x668b3d, 0x789747, 0x466b32, 0x849d50];
+  for (let i = 0; i < count; i++) {
+    const x = (random() - 0.5) * (WORLD_SIZE - 4);
+    const z = (random() - 0.5) * (WORLD_SIZE - 4);
+    const scale = 0.18 + random() * 0.42;
+    dummy.position.set(x, plainsHeight(x, z) + 0.035 + scale * 0.12, z);
+    dummy.scale.set(scale * (0.9 + random() * 0.7), scale * 0.34, scale * (0.8 + random() * 0.6));
+    dummy.rotation.set((random() - 0.5) * 0.22, random() * Math.PI * 2, (random() - 0.5) * 0.22);
+    dummy.updateMatrix();
+    cushions.setMatrixAt(i, dummy.matrix);
+    cushions.setColorAt(i, new THREE.Color(palette[Math.floor(random() * palette.length)]));
+  }
+  cushions.instanceMatrix.needsUpdate = true;
+  if (cushions.instanceColor) cushions.instanceColor.needsUpdate = true;
+  cushions.frustumCulled = true;
+  world.add(cushions);
+}
+
 async function loadPlainsBiome() {
   const status = document.querySelector('.map-status');
   try {
@@ -160,6 +303,7 @@ async function loadPlainsBiome() {
       side: THREE.DoubleSide
     });
     const ground = new THREE.Mesh(terrainGeometry, terrainMaterial);
+    addMossGroundCover(world, terrainGeometry, random);
     ground.name = 'Walkable Plains Terrain Surface';
     ground.receiveShadow = true;
     world.add(ground);
