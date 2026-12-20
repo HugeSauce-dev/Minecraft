@@ -228,15 +228,15 @@ async function loadPlainsBiome() {
     const bladeDirections = [0, Math.PI / 2, Math.PI / 4, -Math.PI / 4];
     for (const angle of bladeDirections) {
       const dx = Math.cos(angle), dz = Math.sin(angle);
-      const px = -dz * 0.035, pz = dx * 0.035;
-      const tipX = dx * 0.035, tipZ = dz * 0.035;
+      const px = -dz * 0.095, pz = dx * 0.095;
+      const tipX = dx * 0.055, tipZ = dz * 0.055;
       const base = grassVertices.length / 3;
       grassVertices.push(
         px, 0, pz,
         -px, 0, -pz,
-        tipX, 0.34, tipZ,
+        tipX, 0.82, tipZ,
         px, 0, pz,
-        tipX, 0.34, tipZ,
+        tipX, 0.82, tipZ,
         -px, 0, -pz
       );
     }
@@ -246,7 +246,7 @@ async function loadPlainsBiome() {
     const grassMaterial = new THREE.MeshStandardMaterial({
       color: 0xffffff, roughness: 1, side: THREE.DoubleSide, vertexColors: false
     });
-    const grassCount = 28000;
+    const grassCount = 65000;
     const grass = new THREE.InstancedMesh(grassGeometry, grassMaterial, grassCount);
     const grassColor = new THREE.Color();
     for (let i = 0; i < grass.count; i++) {
@@ -254,13 +254,13 @@ async function loadPlainsBiome() {
       const z = (random() - 0.5) * 350;
       const y = plainsHeight(x, z);
       dummy.position.set(x, y + 0.025, z);
-      const scale = 0.58 + random() * 1.05;
+      const scale = 0.82 + random() * 0.78;
       dummy.scale.set(scale, scale * (0.72 + random() * 0.55), scale);
       dummy.rotation.set(0, random() * Math.PI * 2, (random() - 0.5) * 0.12);
       dummy.updateMatrix();
       grass.setMatrixAt(i, dummy.matrix);
       // Natural olive-to-fresh-green variation avoids a uniform plastic carpet.
-      grassColor.setHSL(0.205 + random() * 0.055, 0.34 + random() * 0.22, 0.27 + random() * 0.15);
+      grassColor.setHSL(0.235 + random() * 0.045, 0.48 + random() * 0.28, 0.34 + random() * 0.16);
       grass.setColorAt(i, grassColor);
     }
     grass.instanceMatrix.needsUpdate = true;
