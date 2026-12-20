@@ -319,10 +319,10 @@ async function loadPlainsBiome() {
       x: (random() - 0.5) * (WORLD_SIZE - 20),
       z: (random() - 0.5) * (WORLD_SIZE - 20)
     }));
-    // 5,000 instances per scanned variation = 25,000 visible clumps total.
-    // This is substantially denser than the old 4,500-clump scatter while
-    // retaining five draw calls for mobile rendering.
-    const clumpsPerVariant = 5000;
+    // Mobile-safe grass budget: 300 instances per variation (1,500 total).
+    // The previous 25,000-instance layer overwhelmed some phone GPUs and could
+    // trigger WebGL context loss or browser termination.
+    const clumpsPerVariant = 300;
     grassVariants.forEach(({ geometry, material }, variantIndex) => {
       const grass = new THREE.InstancedMesh(geometry, material, clumpsPerVariant);
       // Avoid a bad imported-model bounding sphere hiding the entire grass layer.
@@ -345,7 +345,7 @@ async function loadPlainsBiome() {
         }
         const y = plainsSurfaceHeight(x, z);
         dummy.position.set(x, y + 0.012, z);
-        const scale = 2.15 + random() * 0.95;
+        const scale = 1.65 + random() * 0.65;
         dummy.scale.setScalar(scale);
         dummy.rotation.set(0, random() * Math.PI * 2, 0);
         dummy.updateMatrix();
@@ -357,7 +357,7 @@ async function loadPlainsBiome() {
       world.add(grass);
     });
       scannedGrassLoaded = true;
-      console.info('Loaded five scanned grass variations:', clumpsPerVariant * grassVariants.length, 'instances');
+      console.info('Loaded mobile-safe scanned grass variations:', clumpsPerVariant * grassVariants.length, 'instances');
     } catch (grassError) {
       console.error('Scanned grass unavailable; keeping generated plains terrain playable:', grassError);
       if (status) status.textContent = 'Plains terrain ready · grass model unavailable';
@@ -463,7 +463,7 @@ async function loadPlainsBiome() {
     player.visible = true;
     target.set(player.position.x, player.position.y + 1.35, player.position.z);
     if (status) status.textContent = scannedGrassLoaded
-      ? 'Plains biome ready · 25,000 scanned grass clumps'
+      ? 'Plains biome ready · 1,500 scanned grass clumps'
       : 'Plains terrain ready · scanned grass model failed to load';
     updateCamera();
   } catch (error) {
