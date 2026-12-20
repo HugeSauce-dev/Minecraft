@@ -265,30 +265,7 @@ foliage.castShadow = false;
 trunks.receiveShadow = branches.receiveShadow = foliage.receiveShadow = true;
 scene.add(trunks, branches, foliage);
 
-// Tiny wildflowers in scattered patches provide color while remaining inexpensive to render.
-const flowerGeometry = new THREE.ConeGeometry(0.055, 0.2, 4);
-const flowers = new THREE.InstancedMesh(
-  flowerGeometry,
-  new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }),
-  140
-);
-let flowerCount = 0;
-for (let i = 0; i < 140; i++) {
-  const x = randomMap() * 315 - 157.5;
-  const z = randomMap() * 90 - 45;
-  if (Math.hypot(x, z) < 5) continue;
-  dummy.position.set(x, terrainHeight(x, z) + 0.1, z);
-  dummy.rotation.set(0, randomMap() * Math.PI * 2, 0);
-  const scale = 0.55 + randomMap() * 0.65;
-  dummy.scale.set(scale, scale, scale);
-  dummy.updateMatrix();
-  flowers.setMatrixAt(flowerCount, dummy.matrix);
-  const palette = [0xf1df9b, 0xe9a6a2, 0xe8e5d3, 0xd9b4e8];
-  flowers.setColorAt(flowerCount, new THREE.Color(palette[Math.floor(randomMap() * palette.length)]));
-  flowerCount++;
-}
-flowers.count = flowerCount;
-scene.add(flowers);
+// Flowers removed: keep the terrain clear and uncluttered.
 
 // Simple, readable block-style explorer.
 const player = new THREE.Group();
