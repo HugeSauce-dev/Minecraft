@@ -130,9 +130,9 @@ function createMossPbrMaps() {
     const ix = Math.floor(gx), iy = Math.floor(gy);
     const fx = gx - ix, fy = gy - iy;
     const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
-    const wrap = n => ((n % cells) + cells) % cells;
-    const a = hash(wrap(ix), wrap(iy), seed), b = hash(wrap(ix + 1), wrap(iy), seed);
-    const c = hash(wrap(ix), wrap(iy + 1), seed), d = hash(wrap(ix + 1), wrap(iy + 1), seed);
+    // Non-periodic lattice noise: the ground texture must not repeat in square tiles.
+    const a = hash(ix, iy, seed), b = hash(ix + 1, iy, seed);
+    const c = hash(ix, iy + 1, seed), d = hash(ix + 1, iy + 1, seed);
     const ab = a + (b - a) * sx, cd = c + (d - c) * sx;
     return ab + (cd - ab) * sy;
   };
@@ -165,10 +165,10 @@ function createMossPbrMaps() {
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const i = y * size + x, p = i * 4;
-      const left = heights[y * size + ((x + size - 1) % size)];
-      const right = heights[y * size + ((x + 1) % size)];
-      const up = heights[((y + size - 1) % size) * size + x];
-      const down = heights[((y + 1) % size) * size + x];
+      const left = heights[y * size + Math.max(0, x - 1)];
+      const right = heights[y * size + Math.min(size - 1, x + 1)];
+      const up = heights[Math.max(0, y - 1) * size + x];
+      const down = heights[Math.min(size - 1, y + 1) * size + x];
       const nx = (left - right) * 2.2, ny = (up - down) * 2.2;
       const length = Math.hypot(nx, ny, 1);
       images[1].data[p] = (nx / length * 0.5 + 0.5) * 255;
@@ -181,8 +181,9 @@ function createMossPbrMaps() {
   const makeTexture = (canvas, colorSpace = THREE.NoColorSpace) => {
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = colorSpace;
-    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-    texture.repeat.set(24, 24);
+    // One continuous 512px field across the whole terrain; no 24x24 repeating grid.
+    texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping;
+    texture.repeat.set(1, 1);
     texture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
     texture.generateMipmaps = true;
     texture.minFilter = THREE.LinearMipmapLinearFilter;
