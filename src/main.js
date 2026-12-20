@@ -313,8 +313,8 @@ async function loadPlainsBiome() {
           }
           if (Math.hypot(x, z) >= 14) break;
         }
-        const y = plainsHeight(x, z);
-        dummy.position.set(x, y - 0.006, z);
+        const y = plainsSurfaceHeight(x, z);
+        dummy.position.set(x, y + 0.012, z);
         const scale = 1.65 + random() * 0.72;
         dummy.scale.setScalar(scale);
         dummy.rotation.set(0, random() * Math.PI * 2, 0);
