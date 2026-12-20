@@ -32,19 +32,10 @@ sun.shadow.camera.bottom = -190;
 sun.shadow.bias = -0.00025;
 scene.add(sun);
 
-function seededRandom(seed) {
-  let value = seed >>> 0;
-  return () => {
-    value = (value * 1664525 + 1013904223) >>> 0;
-    return value / 4294967296;
-  };
-}
-
 // Highland Trail is the sole map asset. Its package is verified and installed at build time.
 const mapObstacles = [];
 let player = null;
 let terrainMesh = null;
-let terrainLoaded = false;
 const terrainRaycaster = new THREE.Raycaster();
 const terrainDown = new THREE.Vector3(0, -1, 0);
 function terrainHeight(x, z) {
@@ -66,25 +57,26 @@ async function loadHighlandTrail() {
     mapRoot.scale.set(360 / 32, 1, 360 / 26);
     mapRoot.position.y = 1.15;
     mapRoot.updateMatrixWorld(true);
-    const candidates = [];
     mapRoot.traverse((node) => {
       if (!node.isMesh || !node.geometry) return;
       node.geometry.computeBoundingBox();
       const bounds = new THREE.Box3().setFromObject(node);
       const size = bounds.getSize(new THREE.Vector3());
-      const area = size.x * size.z;
-      if (area > 100) candidates.push({ mesh: node, score: area * (/terrain|ground|land/i.test(node.name) ? 2 : 1) });
+      if (node.name.toLowerCase().includes('sampled collision geometry')) {
+        terrainMesh = node;
+        node.receiveShadow = true;
+      } else if (/pine trunk|mossy hill boulder/i.test(node.name)) {
+        const center = bounds.getCenter(new THREE.Vector3());
+        const radius = THREE.MathUtils.clamp(Math.max(size.x, size.z) * 0.34, 0.8, 2.4);
+        mapObstacles.push({ x: center.x, z: center.z, radius });
+      }
       node.castShadow = false;
-      node.receiveShadow = true;
       if (Array.isArray(node.material)) node.material.forEach((material) => { material.side = THREE.DoubleSide; });
       else if (node.material) node.material.side = THREE.DoubleSide;
     });
-    candidates.sort((a, b) => b.score - a.score);
-    if (!candidates.length) throw new Error('No walkable terrain mesh was found in Highland Trail GLB');
-    terrainMesh = candidates[0].mesh;
+    if (!terrainMesh) throw new Error('Walkable terrain surface was missing from Highland Trail GLB');
     terrainMesh.updateWorldMatrix(true, false);
     scene.add(mapRoot);
-    terrainLoaded = true;
     if (player) player.position.y = terrainHeight(player.position.x, player.position.z);
     if (status) status.textContent = 'Highland Trail ready';
     updateCamera();
