@@ -322,6 +322,19 @@ async function installRollingHillMap() {
     else if (verticalAxis === 'X') mapRoot.rotation.z = Math.PI / 2;
     // Y-up assets need no rotation.
     mapRoot.updateMatrixWorld(true);
+    // Normalize exported GLB units to the game's 360 m map footprint.
+    // Some terrain exporters store dimensions in centimetres or normalized units,
+    // so do not reject a valid terrain merely because its source units are small.
+    const orientedBounds = new THREE.Box3().setFromObject(mapRoot);
+    const orientedSize = orientedBounds.getSize(new THREE.Vector3());
+    const horizontalExtent = Math.max(orientedSize.x, orientedSize.z);
+    if (!Number.isFinite(horizontalExtent) || horizontalExtent <= 0 ||
+        !Number.isFinite(orientedSize.y) || orientedSize.y <= 0) {
+      throw new Error(`Invalid rolling-hill source dimensions: ${orientedSize.toArray().join(', ')}`);
+    }
+    const mapScale = 360 / horizontalExtent;
+    mapRoot.scale.setScalar(mapScale);
+    mapRoot.updateMatrixWorld(true);
     const bounds = new THREE.Box3().setFromObject(mapRoot);
     const center = bounds.getCenter(new THREE.Vector3());
     mapRoot.position.x -= center.x;
@@ -362,8 +375,9 @@ async function installRollingHillMap() {
     mapRoot.updateMatrixWorld(true);
     importedTerrainBounds = new THREE.Box3().setFromObject(mapRoot);
     const terrainSize = importedTerrainBounds.getSize(new THREE.Vector3());
-    if (terrainSize.x < 100 || terrainSize.z < 100 || terrainSize.y < 1) {
-      throw new Error(`Unexpected rolling-hill dimensions: ${terrainSize.toArray().join(', ')}`);
+    if (!terrainSize.toArray().every(Number.isFinite) ||
+        terrainSize.x < 300 || terrainSize.z < 300 || terrainSize.y <= 0) {
+      throw new Error(`Invalid normalized rolling-hill dimensions: ${terrainSize.toArray().join(', ')}`);
     }
     terrainCacheKey = '';
     // Recompute world transforms before the first terrain sample, then spawn
