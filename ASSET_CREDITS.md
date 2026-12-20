@@ -1,6 +1,6 @@
 # Terrain texture assets
 
-- - Grass 004 by ambientCG — https://ambientcg.com/view?id=Grass004 — CC0 1.0 Universal; dense natural lawn.
+- Grass 004 by ambientCG — https://ambientcg.com/view?id=Grass004 — CC0 1.0 Universal; dense natural lawn.
 - Ground 106 by ambientCG — https://ambientcg.com/view?id=Ground106 — CC0 1.0 Universal; photogrammetric dirt, leaves, and uneven soil.
 
 The build downloads the 1K-JPG PBR archives from ambientCG and extracts the base-color, OpenGL normal, roughness, ambient-occlusion, and optional height/displacement maps into `public/textures/`. The generated texture files are build artifacts and are not committed to the repository.
