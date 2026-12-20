@@ -5,16 +5,16 @@ import './style.css';
 const app = document.querySelector('#app');
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xb9d8ed);
-scene.fog = new THREE.Fog(0xb9d8ed, 330, 650);
+scene.fog = new THREE.Fog(0xb9d8ed, 520, 1050);
 
-const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 700);
+const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 1200);
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'low-power' });
 // Cap internal resolution to avoid excessive fill-rate and memory use on phones.
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.35));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.12;
-renderer.shadowMap.enabled = true;
+renderer.shadowMap.enabled = false;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.domElement.className = 'map-canvas';
 renderer.domElement.setAttribute('aria-label', 'Interactive 360 by 360 meter Highland Trail map');
@@ -23,7 +23,7 @@ app.prepend(renderer.domElement);
 scene.add(new THREE.HemisphereLight(0xe8f5ff, 0x76634b, 1.65));
 const sun = new THREE.DirectionalLight(0xfff3dc, 2.6);
 sun.position.set(-45, 80, 35);
-sun.castShadow = true;
+sun.castShadow = false;
 sun.shadow.mapSize.set(512, 512);
 sun.shadow.camera.left = -190;
 sun.shadow.camera.right = 190;
@@ -83,9 +83,23 @@ async function loadHighlandTrail() {
         const radius = THREE.MathUtils.clamp(Math.max(size.x, size.z) * 0.34, 0.8, 2.4);
         mapObstacles.push({ x: center.x, z: center.z, radius });
       }
+      // Imported GLBs can contain tight/invalid bounds or back-face winding that
+      // makes terrain disappear on mobile GPUs. Keep meshes renderable and avoid
+      // relying on GLB frustum bounds; calculate normals only when absent.
+      node.visible = true;
+      node.frustumCulled = false;
       node.castShadow = false;
-      if (Array.isArray(node.material)) node.material.forEach((material) => { material.side = THREE.DoubleSide; });
-      else if (node.material) node.material.side = THREE.DoubleSide;
+      if (!node.geometry.attributes.normal) node.geometry.computeVertexNormals();
+      if (Array.isArray(node.material)) node.material.forEach((material) => {
+        material.side = THREE.DoubleSide;
+        material.visible = true;
+        material.needsUpdate = true;
+      });
+      else if (node.material) {
+        node.material.side = THREE.DoubleSide;
+        node.material.visible = true;
+        node.material.needsUpdate = true;
+      }
     });
     // Some GLB exporters put the descriptive name on the mesh geometry while
     // the Three.js object receives a generated node name. If that happens, use
@@ -107,6 +121,8 @@ async function loadHighlandTrail() {
     if (!terrainMesh) throw new Error('Walkable terrain surface was missing: no terrain mesh or valid fallback mesh was found in Highland Trail GLB');
     terrainMesh.updateWorldMatrix(true, false);
     scene.add(mapRoot);
+    mapRoot.visible = true;
+    mapRoot.traverse((node) => { if (node.isMesh) node.visible = true; });
     mapRoot.updateMatrixWorld(true);
     terrainBounds = new THREE.Box3().setFromObject(terrainMesh);
     if (!Number.isFinite(terrainBounds.min.y) || terrainBounds.isEmpty()) throw new Error('Terrain surface has invalid world bounds');
