@@ -41,12 +41,14 @@ const terrainRaycaster = new THREE.Raycaster();
 const terrainDown = new THREE.Vector3(0, -1, 0);
 
 function plainsHeight(x, z) {
-  // Low-frequency, low-amplitude undulation: broad natural plains, not rolling hills.
-  return 1.05
-    + Math.sin(x * 0.018 + Math.sin(z * 0.012) * 0.7) * 1.05
-    + Math.cos(z * 0.021 - x * 0.008) * 0.72
-    + Math.sin((x + z) * 0.043) * 0.22
-    + Math.cos((x - z) * 0.037) * 0.16;
+  // Broad, shallow landforms with overlapping natural scales.
+  const broad = Math.sin(x * 0.010 + Math.sin(z * 0.007) * 0.8) * 2.15
+    + Math.cos(z * 0.013 - x * 0.006) * 1.45;
+  const medium = Math.sin((x + z * 0.72) * 0.026) * 0.62
+    + Math.cos((x * 0.65 - z) * 0.031) * 0.38;
+  const fine = Math.sin(x * 0.085 + Math.cos(z * 0.071)) * 0.10
+    + Math.cos(z * 0.093 - x * 0.052) * 0.08;
+  return 1.1 + broad + medium + fine;
 }
 
 function terrainHeight(x, z) {
@@ -66,13 +68,49 @@ function seededRandom(seed) {
   };
 }
 
+function createPlainsGroundTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 1024;
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const random = seededRandom(731942);
+  ctx.fillStyle = '#71894b';
+  ctx.fillRect(0, 0, 1024, 1024);
+  for (let i = 0; i < 5200; i++) {
+    const x = random() * 1024, y = random() * 1024;
+    const radius = 3 + random() * 24;
+    const tone = random();
+    ctx.globalAlpha = 0.035 + random() * 0.075;
+    ctx.fillStyle = tone < 0.20 ? '#9b8955' : tone < 0.42 ? '#4b6935' : '#a1a66a';
+    ctx.beginPath();
+    ctx.ellipse(x, y, radius * (0.8 + random()), radius * (0.35 + random() * 0.7), random() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (let i = 0; i < 42000; i++) {
+    const x = random() * 1024, y = random() * 1024;
+    const length = 1 + random() * 5;
+    ctx.globalAlpha = 0.10 + random() * 0.22;
+    ctx.strokeStyle = random() < 0.16 ? '#b0a16a' : random() < 0.55 ? '#3e6330' : '#9bad62';
+    ctx.lineWidth = 0.45 + random() * 0.8;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + (random() - 0.5) * 2.2, y - length);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping;
+  texture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  return texture;
+}
+
 async function loadPlainsBiome() {
   const status = document.querySelector('.map-status');
   try {
     if (status) status.textContent = 'Generating plains biome…';
     const world = new THREE.Group();
     world.name = 'VoxelCraft Plains • original procedural world';
-    const segments = 120;
+    const segments = 160;
     const halfSize = 180;
     const positions = [];
     const colors = [];
@@ -84,10 +122,10 @@ async function loadPlainsBiome() {
         const x = -halfSize + (ix / segments) * halfSize * 2;
         const y = plainsHeight(x, z);
         positions.push(x, y, z);
-        const variation = Math.sin(x * 0.11) * Math.cos(z * 0.09) * 0.035
-          + Math.sin((x + z) * 0.19) * 0.018;
-        const shade = THREE.MathUtils.clamp(0.48 + variation - Math.max(0, y - 2.2) * 0.018, 0.34, 0.58);
-        color.setRGB(0.25 + shade * 0.20, 0.37 + shade * 0.30, 0.15 + shade * 0.10);
+        const variation = Math.sin(x * 0.11) * Math.cos(z * 0.09) * 0.025
+          + Math.sin((x + z) * 0.19) * 0.012;
+        const shade = THREE.MathUtils.clamp(0.92 + variation - Math.max(0, y - 3.0) * 0.012, 0.82, 1.0);
+        color.setRGB(0.88 * shade, 0.94 * shade, 0.78 * shade);
         colors.push(color.r, color.g, color.b);
         if (ix < segments && iz < segments) {
           const a = iz * (segments + 1) + ix;
@@ -103,8 +141,9 @@ async function loadPlainsBiome() {
     terrainGeometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     terrainGeometry.setIndex(indices);
     terrainGeometry.computeVertexNormals();
+    const groundTexture = createPlainsGroundTexture();
     const terrainMaterial = new THREE.MeshStandardMaterial({
-      vertexColors: true, roughness: 0.96, metalness: 0,
+      map: groundTexture, vertexColors: true, roughness: 1, metalness: 0,
       side: THREE.DoubleSide
     });
     const ground = new THREE.Mesh(terrainGeometry, terrainMaterial);
@@ -115,16 +154,21 @@ async function loadPlainsBiome() {
 
     // One shared instanced grass mesh keeps draw calls low on mobile.
     const random = seededRandom(20261220);
-    const grassGeometry = new THREE.ConeGeometry(0.075, 0.52, 3, 1);
-    grassGeometry.translate(0, 0.24, 0);
-    const grassMaterial = new THREE.MeshStandardMaterial({ color: 0x78934a, roughness: 1 });
-    const grass = new THREE.InstancedMesh(grassGeometry, grassMaterial, 2600);
+    const grassGeometry = new THREE.BufferGeometry();
+    grassGeometry.setAttribute('position', new THREE.Float32BufferAttribute([
+      0,0,0, -0.075,0.34,0, 0.025,0.32,0,
+      0,0,0, 0.065,0.29,0.025, 0.018,0.38,0,
+      0,0,0, -0.025,0.30,-0.065, 0.025,0.34,-0.015
+    ], 3));
+    grassGeometry.computeVertexNormals();
+    const grassMaterial = new THREE.MeshStandardMaterial({ color: 0x8ba85a, roughness: 1, side: THREE.DoubleSide });
+    const grass = new THREE.InstancedMesh(grassGeometry, grassMaterial, 7600);
     const dummy = new THREE.Object3D();
     for (let i = 0; i < grass.count; i++) {
       const x = (random() - 0.5) * 344;
       const z = (random() - 0.5) * 344;
       dummy.position.set(x, plainsHeight(x, z) + 0.08, z);
-      const scale = 0.45 + random() * 0.8;
+      const scale = 0.55 + random() * 0.95;
       dummy.scale.set(scale, scale, scale);
       dummy.rotation.set(0, random() * Math.PI * 2, (random() - 0.5) * 0.18);
       dummy.updateMatrix();
@@ -139,9 +183,9 @@ async function loadPlainsBiome() {
     const trunkGeometry = new THREE.CylinderGeometry(0.16, 0.24, 2.5, 5);
     const trunkMaterial = new THREE.MeshStandardMaterial({ color: 0x69503a, roughness: 1 });
     const trunks = new THREE.InstancedMesh(trunkGeometry, trunkMaterial, treeCount);
-    const crownGeometry = new THREE.IcosahedronGeometry(1.55, 1);
-    const crownMaterial = new THREE.MeshStandardMaterial({ color: 0x426b38, roughness: 1, flatShading: true });
-    const crowns = new THREE.InstancedMesh(crownGeometry, crownMaterial, treeCount);
+    const crownGeometry = new THREE.SphereGeometry(1.35, 8, 6);
+    const crownMaterial = new THREE.MeshStandardMaterial({ color: 0x527d3d, roughness: 1, flatShading: true });
+    const crowns = new THREE.InstancedMesh(crownGeometry, crownMaterial, treeCount * 4);
     for (let i = 0; i < treeCount; i++) {
       let x = 0, z = 0;
       for (let attempt = 0; attempt < 12; attempt++) {
@@ -156,10 +200,19 @@ async function loadPlainsBiome() {
       dummy.rotation.set(0, random() * Math.PI * 2, 0);
       dummy.updateMatrix();
       trunks.setMatrixAt(i, dummy.matrix);
-      dummy.position.set(x, y + 3.25 * scale, z);
-      dummy.scale.set(scale, scale * 1.12, scale);
-      dummy.updateMatrix();
-      crowns.setMatrixAt(i, dummy.matrix);
+      const canopy = [
+        [0, 3.15, 0, 1.0],
+        [-0.88, 2.95, 0.12, 0.66],
+        [0.82, 3.0, -0.18, 0.70],
+        [0.05, 3.85, 0.08, 0.68]
+      ];
+      canopy.forEach(([ox, oy, oz, size], layer) => {
+        dummy.position.set(x + ox * scale, y + oy * scale, z + oz * scale);
+        dummy.scale.set(scale * size, scale * size * (layer === 0 ? 1.05 : 0.95), scale * size);
+        dummy.rotation.set(random() * 0.12, random() * Math.PI * 2, random() * 0.12);
+        dummy.updateMatrix();
+        crowns.setMatrixAt(i * 4 + layer, dummy.matrix);
+      });
       mapObstacles.push({ x, z, radius: 1.05 * scale });
     }
     trunks.instanceMatrix.needsUpdate = true;
