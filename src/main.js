@@ -424,7 +424,7 @@ function addGrassGroundCover(world, random) {
     side: THREE.DoubleSide
   });
   const grass = new THREE.InstancedMesh(geometry, material, count);
-  grass.name = 'Natural clustered 3D plains grass';
+  grass.name = 'Mobile optimized 3D grass ground cover';
   const dummy = new THREE.Object3D();
   const palette = [0x647d3b, 0x718844, 0x80934b, 0x526d34, 0x8b9a52,
     0x5a7438, 0x74864a, 0x465f30, 0x96a45a];
