@@ -312,6 +312,8 @@ function buildInstancedModel(modelScene, placements, label) {
     if (!node.isMesh || !node.geometry) return;
     const geometry = node.geometry.clone();
     geometry.applyMatrix4(node.matrixWorld);
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
     const materials = Array.isArray(node.material) ? node.material.map((m) => m.clone()) : node.material.clone();
     const mesh = new THREE.InstancedMesh(geometry, materials, placements.length);
     mesh.name = label;
@@ -419,6 +421,30 @@ const rockAssets = [
   { url: '/models/mossy-boulder.glb', count: 12, min: 0.62, max: 0.92 },
   { url: '/models/rock-pile.glb', count: 12, min: 0.68, max: 0.98 }
 ];
+function addProceduralRockFallback(placements) {
+  if (!placements.length) return;
+  const geometry = new THREE.IcosahedronGeometry(0.48, 1);
+  const positions = geometry.attributes.position;
+  const deform = seededRandom(0x57a11);
+  for (let i = 0; i < positions.count; i++) {
+    const v = 0.82 + deform() * 0.34;
+    positions.setXYZ(i, positions.getX(i) * v, positions.getY(i) * (0.82 + deform() * 0.28), positions.getZ(i) * (0.82 + deform() * 0.34));
+  }
+  positions.needsUpdate = true;
+  geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+  const mesh = new THREE.InstancedMesh(geometry, new THREE.MeshStandardMaterial({ color: 0x77796f, roughness: 0.96 }), placements.length);
+  for (let i = 0; i < placements.length; i++) {
+    const p = placements[i];
+    grassDummy.position.set(p.x, p.y + p.scale * 0.28, p.z);
+    grassDummy.rotation.set(0, p.yaw, 0);
+    grassDummy.scale.set(p.scale, p.scale * 0.72, p.scale);
+    grassDummy.updateMatrix();
+    mesh.setMatrixAt(i, grassDummy.matrix);
+  }
+  mesh.castShadow = mesh.receiveShadow = true;
+  scene.add(mesh);
+}
 async function addRockModels() {
   const tasks = rockAssets.map(async (asset) => {
     const placements = [];
@@ -433,7 +459,8 @@ async function addRockModels() {
       const model = await loadModel(asset.url);
       buildInstancedModel(model, placements, asset.url.split('/').pop());
     } catch (error) {
-      console.warn(`Could not load ${asset.url}; retaining procedural rock fallback.`, error);
+      console.warn(`Could not load ${asset.url}; using procedural rock fallback.`, error);
+      addProceduralRockFallback(placements);
     }
   });
   await Promise.all(tasks);
