@@ -735,8 +735,8 @@ function animate(time = 0) {
     const moveZ = rightZ * moveInput.x + forwardZ * -moveInput.y;
     const magnitude = Math.hypot(moveX, moveZ) || 1;
     const speed = 5.2 * Math.min(1, moveLength);
-    const nextX = THREE.MathUtils.clamp(player.position.x + (moveX / magnitude) * speed * delta, -173.5, 173.5);
-    const nextZ = THREE.MathUtils.clamp(player.position.z + (moveZ / magnitude) * speed * delta, -173.5, 173.5);
+    const nextX = THREE.MathUtils.clamp(player.position.x + (moveX / magnitude) * speed * delta, -175, 175);
+    const nextZ = THREE.MathUtils.clamp(player.position.z + (moveZ / magnitude) * speed * delta, -175, 175);
     // Resolve each axis separately so the player can slide along tree trunks and rocks.
     if (canOccupyMapPosition(nextX, player.position.z)) player.position.x = nextX;
     if (canOccupyMapPosition(player.position.x, nextZ)) player.position.z = nextZ;
