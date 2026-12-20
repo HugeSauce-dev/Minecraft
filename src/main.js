@@ -130,12 +130,22 @@ function smoothNoise(x, z, seed) {
 }
 let importedTerrainMeshes = [];
 const terrainProbe = new THREE.Raycaster();
+let terrainCacheKey = '';
+let terrainCacheHeight = 1.45;
 function terrainHeight(x, z) {
   if (importedTerrainMeshes.length) {
+    // Sample at half-metre intervals so the dense terrain mesh is not raycast
+    // on every rendered frame while the player stands or walks within a cell.
+    const key = `${Math.round(x * 2)}:${Math.round(z * 2)}`;
+    if (key === terrainCacheKey) return terrainCacheHeight;
     terrainProbe.set(new THREE.Vector3(x, 80, z), new THREE.Vector3(0, -1, 0));
     terrainProbe.far = 100;
     const hit = terrainProbe.intersectObjects(importedTerrainMeshes, false)[0];
-    if (hit) return hit.point.y;
+    if (hit) {
+      terrainCacheKey = key;
+      terrainCacheHeight = hit.point.y;
+      return terrainCacheHeight;
+    }
   }
   const broad = smoothNoise(x * 0.014, z * 0.014, 11) * 2.15;
   const hills = smoothNoise(x * 0.038, z * 0.038, 23) * 1.05;
