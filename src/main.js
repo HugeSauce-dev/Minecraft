@@ -52,6 +52,19 @@ sun.shadow.camera.bottom = -190;
 sun.shadow.bias = -0.00025;
 scene.add(sun);
 
+// Guaranteed walkable ground beneath the imported rolling-hill terrain.
+// It remains as a safety floor if the GLB has transparent gaps or fails at runtime.
+const fallbackGround = new THREE.Mesh(
+  new THREE.PlaneGeometry(360, 360, 1, 1),
+  new THREE.MeshStandardMaterial({ color: 0x587b3e, roughness: 1, metalness: 0 })
+);
+fallbackGround.name = 'Visible fallback ground';
+fallbackGround.rotation.x = -Math.PI / 2;
+fallbackGround.position.y = -0.15;
+fallbackGround.receiveShadow = true;
+fallbackGround.frustumCulled = false;
+scene.add(fallbackGround);
+
 function seededRandom(seed) {
   let value = seed >>> 0;
   return () => {
@@ -117,9 +130,9 @@ function loadGroundPbr(folder, material, repeatX, repeatY) {
 let importedTerrainMeshes = [];
 const terrainProbe = new THREE.Raycaster();
 let terrainCacheKey = '';
-let terrainCacheHeight = 1.45;
+let terrainCacheHeight = 0.05;
 function terrainHeight(x, z) {
-  if (!importedTerrainMeshes.length) return 1.45;
+  if (!importedTerrainMeshes.length) return 0.05;
   // Sample at half-metre intervals so the dense terrain mesh is not raycast
   // on every rendered frame while the player stands or walks within a cell.
   const key = `${Math.round(x * 2)}:${Math.round(z * 2)}`;
@@ -131,7 +144,7 @@ function terrainHeight(x, z) {
     terrainCacheKey = key;
     terrainCacheHeight = hit.point.y;
   }
-  return terrainCacheHeight;
+  return hit ? terrainCacheHeight : 0.05;
 }
 
 // Decorative grass-blade and stone props are intentionally disabled. The PBR grass ground surface remains.
