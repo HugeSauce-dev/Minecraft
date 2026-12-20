@@ -85,10 +85,6 @@ for (const asset of assets) {
 
 const modelAssets = [
   {
-    name: 'wild-grass-lod1.glb',
-    url: 'https://tevy.dev/models/grass-clump/v1/lod1.glb'
-  },
-  {
     name: 'wild-grass-lod2.glb',
     url: 'https://tevy.dev/models/grass-clump/v1/lod2.glb'
   },
@@ -101,6 +97,8 @@ const modelRoot = join(process.cwd(), 'public', 'models');
 await mkdir(modelRoot, { recursive: true });
 // Remove any stale copy left by older builds; Innerscene's endpoint is not used.
 await rm(join(modelRoot, 'desert-boulder-set.glb'), { force: true });
+// Remove the redundant high-detail grass model from previous builds.
+await rm(join(modelRoot, 'wild-grass-lod1.glb'), { force: true });
 for (const asset of modelAssets) {
   const destination = join(modelRoot, asset.name);
   const staging = join(modelRoot, `${asset.name}.staging`);
