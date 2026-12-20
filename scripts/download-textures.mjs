@@ -70,7 +70,7 @@ for (const asset of assets) {
     await mkdir(destination, { recursive: true });
     for (const [key, pattern] of Object.entries(mapNames)) {
       const match = [...entries.entries()].find(([name]) => name.startsWith(prefix) && pattern.test(name));
-      if (!match && key !== 'ao' && key !== 'opacity') throw new Error(`Missing required ${key} map in ${asset.id} archive`);
+      if (!match && key !== 'ao' && key !== 'opacity' && key !== 'height') throw new Error(`Missing required ${key} map in ${asset.id} archive`);
       if (match) await writeFile(join(destination, `${key}.jpg`), match[1]);
     }
     console.log(`Installed ${asset.id}: ${[...entries.keys()].filter(name => name.startsWith(prefix)).join(', ')}`);
