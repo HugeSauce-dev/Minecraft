@@ -10,8 +10,9 @@ scene.background = new THREE.Color(0xb9d8ed);
 scene.fog = new THREE.Fog(0xb9d8ed, 330, 650);
 
 const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 700);
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'low-power' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.65));
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'low-power' });
+// Cap internal resolution to avoid excessive fill-rate and memory use on phones.
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.35));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.12;
@@ -26,11 +27,24 @@ const ktx2Loader = new KTX2Loader()
   .setTranscoderPath('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/basis/')
   .detectSupport(renderer);
 
+const gltfLoader = new GLTFLoader();
+gltfLoader.setKTX2Loader(ktx2Loader);
+gltfLoader.setMeshoptDecoder(MeshoptDecoder);
+const modelCache = new Map();
+function loadModel(url) {
+  if (!modelCache.has(url)) {
+    modelCache.set(url, new Promise((resolve, reject) => {
+      gltfLoader.load(url, (gltf) => resolve(gltf.scene), undefined, reject);
+    }));
+  }
+  return modelCache.get(url);
+}
+
 scene.add(new THREE.HemisphereLight(0xe8f5ff, 0x76634b, 1.65));
 const sun = new THREE.DirectionalLight(0xfff3dc, 2.6);
 sun.position.set(-45, 80, 35);
 sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.mapSize.set(512, 512);
 sun.shadow.camera.left = -190;
 sun.shadow.camera.right = 190;
 sun.shadow.camera.top = 190;
@@ -45,6 +59,10 @@ function seededRandom(seed) {
     return value / 4294967296;
   };
 }
+
+// Shared deterministic placement state for lightweight map decorations and collision.
+const randomMap = seededRandom(0x51a7c3);
+const mapObstacles = [];
 
 function addUv2(geometry) {
   const uv = geometry.attributes.uv;
@@ -233,7 +251,8 @@ for (let i = 0; i < treeCount; i++) {
 trunks.count = treesPlaced;
 branches.count = branchCount;
 foliage.count = foliageCount;
-trunks.castShadow = branches.castShadow = foliage.castShadow = true;
+trunks.castShadow = branches.castShadow = true;
+foliage.castShadow = false;
 trunks.receiveShadow = branches.receiveShadow = foliage.receiveShadow = true;
 scene.add(trunks, branches, foliage);
 
@@ -302,19 +321,17 @@ async function installRollingHillMap() {
     mapRoot.traverse((node) => {
       node.visible = true;
       if (node.isMesh && node.geometry) {
-        node.castShadow = true;
+        // Large terrain receives shadows but does not waste time rendering its own shadow map.
+        node.castShadow = false;
         node.receiveShadow = true;
-        node.frustumCulled = false;
+          node.frustumCulled = true;
         node.geometry.computeBoundingSphere();
         const materials = Array.isArray(node.material) ? node.material : [node.material];
         for (const material of materials) {
           if (!material) continue;
           material.visible = true;
-          material.side = THREE.DoubleSide;
-          material.transparent = false;
-          material.opacity = 1;
+          // Preserve the GLB's authored material settings; only ensure depth writes stay enabled.
           material.depthWrite = true;
-          material.needsUpdate = true;
         }
         importedTerrainMeshes.push(node);
       }
