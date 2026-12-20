@@ -196,6 +196,10 @@ function addCornerMountains(world) {
     { x: 78, z: 78, radius: 43, height: 44, seed: 1927 }
   ];
   for (const spec of mountainSpecs) {
+    // Sample the actual triangulated ground mesh, not the source height formula.
+    // This makes the mountain skirt meet the rendered surface without a seam.
+    const centerGroundY = terrainHeight(spec.x, spec.z);
+    if (!Number.isFinite(centerGroundY)) throw new Error('Mountain base could not sample the walkable ground');
     const random = seededRandom(spec.seed);
     const rings = 18;
     const segments = 48;
@@ -215,10 +219,11 @@ function addCornerMountains(world) {
         const irregularRadius = spec.radius * radiusFactor * (1 + 0.045 * Math.sin(angle * 7 + phase) + 0.025 * Math.cos(angle * 11));
         const x = Math.cos(angle) * irregularRadius;
         const z = Math.sin(angle) * irregularRadius;
-        // The outer mountain ring follows the exact plains height, preventing visible gaps.
+        // Conform the outer ring to the same rendered triangles used by player ground sampling.
         const worldX = spec.x + x;
         const worldZ = spec.z + z;
-        const terrainOffset = plainsHeight(worldX, worldZ) - plainsHeight(spec.x, spec.z);
+        const sampledGroundY = terrainHeight(worldX, worldZ);
+        const terrainOffset = (Number.isFinite(sampledGroundY) ? sampledGroundY : centerGroundY) - centerGroundY;
         const broadPeak = Math.pow(Math.max(0, 1 - t), 1.18) * spec.height;
         const rockyVariation = (Math.sin(angle * 5 + phase) * 2.4
           + Math.cos(angle * 9 - phase) * 1.15) * Math.sin(Math.PI * t) * Math.pow(1 - t, 0.35);
@@ -245,7 +250,7 @@ function addCornerMountains(world) {
       color: 0xffffff, vertexColors: true, roughness: 1, metalness: 0, flatShading: true, side: THREE.DoubleSide
     }));
     rock.name = '3D corner mountain';
-    rock.position.set(spec.x, plainsHeight(spec.x, spec.z), spec.z);
+    rock.position.set(spec.x, centerGroundY, spec.z);
     rock.castShadow = false;
     rock.receiveShadow = true;
     world.add(rock);
@@ -355,8 +360,10 @@ async function loadPlainsBiome() {
     if (terrainBounds.isEmpty() || terrainBounds.getSize(new THREE.Vector3()).x < WORLD_SIZE - 0.1 || terrainBounds.getSize(new THREE.Vector3()).z < WORLD_SIZE - 0.1) {
       throw new Error('Generated plains terrain failed its 260m footprint validation');
     }
-    addCornerMountains(world);
+    // Enable ground raycasts before mountain generation so each mountain skirt
+    // can sample the exact rendered terrain surface beneath its perimeter.
     mapReady = true;
+    addCornerMountains(world);
     const initialSpawnY = terrainHeight(0, 0);
     if (Number.isFinite(initialSpawnY)) {
       player.position.set(0, initialSpawnY - 0.025, 0);
