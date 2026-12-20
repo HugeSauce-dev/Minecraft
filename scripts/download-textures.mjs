@@ -1,5 +1,6 @@
 import { mkdir, writeFile, rm } from 'node:fs/promises';
 import { inflateRawSync } from 'node:zlib';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 
 const assets = [
@@ -10,7 +11,7 @@ const assets = [
 ];
 const outputRoot = join(process.cwd(), 'public', 'textures');
 
-function unzipEntries(buffer) {
+function unzipEntries(buffer, includeAllFiles = false) {
   const bytes = Buffer.from(buffer);
   let eocd = -1;
   for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) {
@@ -30,14 +31,14 @@ function unzipEntries(buffer) {
     const localOffset = bytes.readUInt32LE(cursor + 42);
     const name = bytes.toString('utf8', cursor + 46, cursor + 46 + nameLength);
     cursor += 46 + nameLength + extraLength + commentLength;
-    if (!/\.(jpg|jpeg)$/i.test(name)) continue;
+    if (name.endsWith('/') || (!includeAllFiles && !/\.(jpg|jpeg)$/i.test(name))) continue;
     const localNameLength = bytes.readUInt16LE(localOffset + 26);
     const localExtraLength = bytes.readUInt16LE(localOffset + 28);
     const dataStart = localOffset + 30 + localNameLength + localExtraLength;
     const compressed = bytes.subarray(dataStart, dataStart + compressedSize);
     const data = method === 0 ? compressed : method === 8 ? inflateRawSync(compressed) : null;
     if (!data) throw new Error(`Unsupported ZIP compression method ${method} for ${name}`);
-    files.set(name.split('/').pop(), data);
+    files.set(includeAllFiles ? name : name.split('/').pop(), data);
   }
   return files;
 }
@@ -83,4 +84,40 @@ for (const asset of assets) {
   }
 }
 
-// No imported terrain or GLB model downloads are required.
+// Install the lightweight, walkable CC0 Highland Trail terrain package.
+const terrainUrl = 'https://scenecrate.com/worlds/terrain/highland-trail/delivery.zip';
+const terrainZipSha256 = '79d33cec1f58ec8f7f04b60f209bad459103169903b2ceaa9d35b5ec6e1ddcfe';
+const terrainGlbSha256 = '51fcca8cf7f63ba7fd7c1bbff562f0c6be26da68e434dbfbee6c996b79024577';
+console.log('Downloading SceneCrate Highland Trail CC0 terrain package...');
+let terrainResponse;
+let terrainError;
+for (let attempt = 1; attempt <= 4; attempt++) {
+  try {
+    terrainResponse = await fetch(terrainUrl, { redirect: 'follow', headers: { 'user-agent': 'VoxelCraft terrain installer/1.0', 'cache-control': 'no-cache' }, signal: AbortSignal.timeout(60000) });
+    if (!terrainResponse.ok) throw new Error('HTTP ' + terrainResponse.status);
+    break;
+  } catch (error) {
+    terrainError = error; terrainResponse = null;
+    if (attempt < 4) { const delay = attempt * 4000; console.warn('Highland Trail download attempt ' + attempt + '/4 failed: ' + error.message); await new Promise(resolve => setTimeout(resolve, delay)); }
+  }
+}
+if (!terrainResponse) throw new Error('Required Highland Trail package download failed: ' + (terrainError?.message || 'unknown error'));
+const terrainZip = Buffer.from(await terrainResponse.arrayBuffer());
+const actualZipHash = createHash('sha256').update(terrainZip).digest('hex');
+if (actualZipHash !== terrainZipSha256) throw new Error('Highland Trail ZIP checksum mismatch: ' + actualZipHash);
+const terrainFiles = unzipEntries(terrainZip, true);
+const terrainGlb = terrainFiles.get('models/lightweight.glb');
+const terrainScene = terrainFiles.get('scene.json');
+const terrainReport = terrainFiles.get('report.json');
+if (!terrainGlb || !terrainScene || !terrainReport) throw new Error('Highland Trail package is incomplete. Files found: ' + [...terrainFiles.keys()].join(', '));
+if (terrainGlb.toString('ascii', 0, 4) !== 'glTF') throw new Error('Highland Trail lightweight model is not a valid GLB');
+const actualGlbHash = createHash('sha256').update(terrainGlb).digest('hex');
+if (actualGlbHash !== terrainGlbSha256) throw new Error('Highland Trail GLB checksum mismatch: ' + actualGlbHash);
+const report = JSON.parse(terrainReport.toString('utf8'));
+if (report.id !== 'highland-trail' || report.variants?.lightweight?.triangles !== 7002) throw new Error('Highland Trail terrain report did not match the expected lightweight asset');
+const modelRoot = join(process.cwd(), 'public', 'models');
+await mkdir(modelRoot, { recursive: true });
+await writeFile(join(modelRoot, 'highland-trail.glb'), terrainGlb);
+await writeFile(join(modelRoot, 'highland-trail-scene.json'), terrainScene);
+await writeFile(join(modelRoot, 'highland-trail-report.json'), terrainReport);
+console.log('Installed verified Highland Trail: ' + terrainGlb.length + ' bytes, ' + report.variants.lightweight.triangles + ' triangles, ' + (report.bounds.max[0] - report.bounds.min[0]) + ' × ' + (report.bounds.max[2] - report.bounds.min[2]) + ' m footprint.');
