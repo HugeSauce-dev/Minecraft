@@ -139,3 +139,19 @@ body {
   font-size: 10px;
   font-weight: 700;
 }
+
+
+/* Minecraft-inspired world creation screen */
+.world-creation { position:absolute; z-index:10; inset:0; display:none; align-items:center; justify-content:center; padding:22px; background:rgba(8,15,11,.72); backdrop-filter:blur(5px); }
+.world-creation.is-open { display:flex; }
+.world-creation-panel { width:min(100%,380px); padding:25px 22px 22px; border:2px solid #82966d; border-radius:5px; background:linear-gradient(160deg,#344b32,#1d2c20 72%); box-shadow:0 16px 55px rgba(0,0,0,.48); }
+.world-eyebrow { color:#c6d99d; font-size:10px; font-weight:900; letter-spacing:.2em; }
+.world-creation-panel h1 { margin:7px 0 23px; font-size:25px; }
+.world-creation-panel label { display:block; margin:13px 0 6px; color:#e1e9d4; font-size:12px; font-weight:750; }
+.world-creation-panel input { width:100%; min-height:44px; padding:0 12px; border:1px solid #82966d; border-radius:4px; color:#172116; background:#e7eadb; font:600 15px system-ui,sans-serif; }
+.seed-row { display:flex; gap:8px; }
+.seed-row input { min-width:0; flex:1; }
+.seed-row button,.create-world { min-height:44px; padding:0 13px; border:1px solid #b7c98c; border-radius:4px; color:#172116; background:#b7c98c; font:800 13px system-ui,sans-serif; }
+.world-creation-panel p { margin:13px 0 18px; color:#d2ddc6; font-size:11px; line-height:1.45; }
+.create-world { width:100%; min-height:49px; background:#d4dfad; font-size:15px; }
+.new-world-toggle { position:absolute; z-index:4; top:max(68px,calc(env(safe-area-inset-top) + 58px)); right:max(16px,env(safe-area-inset-right)); min-height:40px; padding:0 13px; border:1px solid rgba(255,255,255,.42); border-radius:8px; color:#fff; background:rgba(25,39,27,.88); font:700 12px system-ui,sans-serif; }
