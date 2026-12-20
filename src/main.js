@@ -153,36 +153,45 @@ function createPlainsGroundTexture() {
 }
 
 function createGrassTuftGeometry() {
-  // Three crossed, gently curved low-poly blades form one compact instanced tuft.
+  // Five individually curved, tapered blades create an irregular natural clump.
   const positions = [];
   const uvs = [];
+  const colors = [];
   const indices = [];
-  for (let blade = 0; blade < 3; blade++) {
-    const angle = blade * Math.PI / 3;
+  const bladeColors = [0x647d3c, 0x78904a, 0x526c35, 0x82964d, 0x5c7838];
+  for (let blade = 0; blade < 5; blade++) {
+    const angle = blade * 2.399963 + (blade % 2) * 0.22;
     const dx = Math.cos(angle), dz = Math.sin(angle);
     const px = -dz, pz = dx;
     const base = positions.length / 3;
-    const height = 0.22 + (blade % 2) * 0.035;
-    const widths = [0.040, 0.031, 0.016, 0.001];
-    for (let segment = 0; segment <= 3; segment++) {
-      const t = segment / 3;
-      const bend = t * t * 0.055;
-      const centerX = dx * bend;
-      const centerZ = dz * bend;
-      const half = widths[segment];
+    const height = 0.28 + (blade % 3) * 0.055;
+    const width = 0.018 + (blade % 2) * 0.006;
+    const bendDirection = 0.035 + (blade % 3) * 0.012;
+    const bladeColor = new THREE.Color(bladeColors[blade]);
+    for (let segment = 0; segment <= 4; segment++) {
+      const t = segment / 4;
+      const bend = t * t * bendDirection;
+      const sideSway = Math.sin(t * Math.PI) * ((blade % 2) ? 0.012 : -0.009);
+      const centerX = dx * bend + px * sideSway;
+      const centerZ = dz * bend + pz * sideSway;
+      const half = width * Math.pow(1 - t, 0.82) + 0.0008;
       const y = height * t;
+      const shade = 0.88 + t * 0.16 + (blade % 2) * 0.035;
       positions.push(centerX - px * half, y, centerZ - pz * half);
       positions.push(centerX + px * half, y, centerZ + pz * half);
       uvs.push(0, t, 1, t);
-      if (segment < 3) {
-        const a = base + segment * 2;
-        indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      colors.push(bladeColor.r * shade, bladeColor.g * shade, bladeColor.b * shade);
+      colors.push(bladeColor.r * shade, bladeColor.g * shade, bladeColor.b * shade);
+      if (segment < 4) {
+        const v = base + segment * 2;
+        indices.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
       }
     }
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   return geometry;
@@ -402,35 +411,48 @@ function addCornerMountains(world) {
     terrainMeshes.push(rock);
   }
 }
-
 function addGrassGroundCover(world, random) {
-  // One draw call for 4,200 tufts; deliberately low-poly and mobile-friendly.
-  const count = 4200;
+  // Dense but single-draw-call grass. Multi-scale clustering creates irregular
+  // meadows and small open patches instead of a uniform grid or even scatter.
+  const count = 9200;
   const geometry = createGrassTuftGeometry();
   const material = new THREE.MeshStandardMaterial({
     color: 0xffffff,
+    vertexColors: true,
     roughness: 1,
     metalness: 0,
     side: THREE.DoubleSide
   });
   const grass = new THREE.InstancedMesh(geometry, material, count);
-  grass.name = 'Mobile optimized 3D grass ground cover';
+  grass.name = 'Natural clustered 3D plains grass';
   const dummy = new THREE.Object3D();
-  const palette = [0x526c36, 0x607a3d, 0x718348, 0x465f32, 0x82904d, 0x586f39];
-  for (let i = 0; i < count; i++) {
+  const palette = [0x647d3b, 0x718844, 0x80934b, 0x526d34, 0x8b9a52,
+    0x5a7438, 0x74864a, 0x465f30, 0x96a45a];
+  let placed = 0;
+  let attempts = 0;
+  while (placed < count && attempts < count * 5) {
+    attempts++;
     const x = (random() - 0.5) * (WORLD_SIZE - 14);
     const z = (random() - 0.5) * (WORLD_SIZE - 14);
-    const heightScale = 0.48 + random() * 0.9;
-    const widthScale = 0.62 + random() * 0.72;
-    dummy.position.set(x, plainsHeight(x, z) + 0.035, z);
+    // Overlapping low-frequency fields make loose clumps, not obvious circles.
+    const broad = Math.sin(x * 0.047 + Math.sin(z * 0.031) * 1.7)
+      * Math.cos(z * 0.052 - Math.sin(x * 0.026) * 1.4);
+    const fine = Math.sin(x * 0.19 + z * 0.13) * Math.cos(z * 0.17 - x * 0.11);
+    const density = 0.48 + broad * 0.22 + fine * 0.09;
+    if (random() > density) continue;
+    const heightScale = 0.72 + random() * 0.78;
+    const widthScale = 0.72 + random() * 0.9;
+    dummy.position.set(x, plainsHeight(x, z) + 0.018, z);
     dummy.scale.set(widthScale, heightScale, widthScale);
-    dummy.rotation.set(0, random() * Math.PI * 2, 0);
+    dummy.rotation.set((random() - 0.5) * 0.12, random() * Math.PI * 2, (random() - 0.5) * 0.12);
     dummy.updateMatrix();
-    grass.setMatrixAt(i, dummy.matrix);
+    grass.setMatrixAt(placed, dummy.matrix);
     const tint = new THREE.Color(palette[Math.floor(random() * palette.length)]);
-    tint.multiplyScalar(0.78 + random() * 0.38);
-    grass.setColorAt(i, tint);
+    tint.multiplyScalar(0.86 + random() * 0.25);
+    grass.setColorAt(placed, tint);
+    placed++;
   }
+  grass.count = placed;
   grass.instanceMatrix.needsUpdate = true;
   if (grass.instanceColor) grass.instanceColor.needsUpdate = true;
   grass.frustumCulled = true;
