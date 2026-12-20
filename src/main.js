@@ -268,6 +268,66 @@ async function loadPlainsBiome() {
       target.set(0, player.position.y + 1.35, 0);
       updateCamera();
     }
+
+    // Add a lightweight procedural 3D grass layer immediately. This guarantees
+    // visible ground-cover even if the scanned GLB fails or loads slowly.
+    // Each tuft is three crossed, tapered blades in one instanced draw call.
+    {
+      const bladeVertices = [];
+      const bladeIndices = [];
+      const bladeHeight = 0.58;
+      for (let blade = 0; blade < 3; blade++) {
+        const angle = blade * Math.PI / 3;
+        const dx = Math.cos(angle) * 0.075;
+        const dz = Math.sin(angle) * 0.075;
+        const base = bladeVertices.length / 3;
+        bladeVertices.push(
+          -dx, 0, -dz,
+           dx, 0,  dz,
+           dx * 0.18, bladeHeight, dz * 0.18
+        );
+        bladeIndices.push(base, base + 1, base + 2);
+      }
+      const bladeGeometry = new THREE.BufferGeometry();
+      bladeGeometry.setAttribute('position', new THREE.Float32BufferAttribute(bladeVertices, 3));
+      bladeGeometry.setIndex(bladeIndices);
+      bladeGeometry.computeVertexNormals();
+      const bladeMaterial = new THREE.MeshStandardMaterial({
+        color: 0xffffff, vertexColors: true, side: THREE.DoubleSide,
+        roughness: 1, metalness: 0
+      });
+      const tuftCount = 9000;
+      const groundCover = new THREE.InstancedMesh(bladeGeometry, bladeMaterial, tuftCount);
+      groundCover.frustumCulled = false;
+      const tuftColor = new THREE.Color();
+      for (let i = 0; i < tuftCount; i++) {
+        let x, z;
+        if (random() < 0.72) {
+          const radius = Math.sqrt(random()) * 58;
+          const angle = random() * Math.PI * 2;
+          x = Math.cos(angle) * radius;
+          z = Math.sin(angle) * radius;
+        } else {
+          x = (random() - 0.5) * (WORLD_SIZE - 20);
+          z = (random() - 0.5) * (WORLD_SIZE - 20);
+        }
+        const y = plainsSurfaceHeight(x, z);
+        dummy.position.set(x, y + 0.018, z);
+        const scale = 0.72 + random() * 0.78;
+        dummy.scale.set(scale, scale * (0.72 + random() * 0.55), scale);
+        dummy.rotation.set(0, random() * Math.PI * 2, 0);
+        dummy.updateMatrix();
+        groundCover.setMatrixAt(i, dummy.matrix);
+        const green = 0.72 + random() * 0.48;
+        tuftColor.setRGB(0.38 * green, 0.68 * green, 0.24 * green);
+        groundCover.setColorAt(i, tuftColor);
+      }
+      groundCover.instanceMatrix.needsUpdate = true;
+      if (groundCover.instanceColor) groundCover.instanceColor.needsUpdate = true;
+      groundCover.name = 'Visible procedural 3D grass ground cover';
+      world.add(groundCover);
+    }
+
     if (status) status.textContent = 'Terrain ready · loading scanned grass…';
 
     // Real Poly Haven Grass Medium 02 (CC0): five scanned grass clump variants.
