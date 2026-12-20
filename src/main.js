@@ -93,7 +93,7 @@ function loadGroundPbr(folder, material, repeatX, repeatY) {
   });
 }
 
-// The rolling-hill import and its runtime loader have been removed.
+// The imported terrain loader has been removed.
 // VoxelCraft now uses a simple, reliable flat grassland surface.
 const mapGround = new THREE.Mesh(
   new THREE.PlaneGeometry(360, 360, 1, 1),
