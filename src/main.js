@@ -151,12 +151,8 @@ function addUv2(geometry) {
   if (uv && !geometry.attributes.uv2) geometry.setAttribute('uv2', new THREE.BufferAttribute(uv.array.slice(), 2));
   return geometry;
 }
-const grassPbr = { normalMap: null, roughnessMap: null, aoMap: null };
-const dirtPbr = { normalMap: null, roughnessMap: null, aoMap: null };
-
 function loadGroundPbr(folder, material, fallbackColor, repeatX, repeatY) {
   const loader = new THREE.TextureLoader();
-  const base = new URL(`textures/${folder}/albedo.jpg`, document.baseURI).href;
   const loadMap = async (name, colorSpace = THREE.NoColorSpace) => {
     const texture = await loader.loadAsync(new URL(`textures/${folder}/${name}.jpg`, document.baseURI).href);
     texture.colorSpace = colorSpace;
@@ -170,17 +166,19 @@ function loadGroundPbr(folder, material, fallbackColor, repeatX, repeatY) {
   };
   return Promise.all([
     loadMap('albedo', THREE.SRGBColorSpace),
-    loadMap('normal'),
-    loadMap('roughness'),
+    loadMap('normal').catch(() => null),
+    loadMap('roughness').catch(() => null),
     loadMap('ao').catch(() => null),
     loadMap('height').catch(() => null),
     loadMap('opacity').catch(() => null)
   ]).then(([albedo, normal, roughness, ao, height, opacity]) => {
     material.map = albedo;
-    material.normalMap = normal;
-    material.roughnessMap = roughness;
-    material.aoMap = ao;
-    material.aoMapIntensity = ao ? 0.82 : 0;
+    if (normal) material.normalMap = normal;
+    if (roughness) material.roughnessMap = roughness;
+    if (ao) {
+      material.aoMap = ao;
+      material.aoMapIntensity = 0.82;
+    }
     // Use the scanned grayscale height/displacement map for fine surface relief.
     if (height) {
       material.bumpMap = height;
