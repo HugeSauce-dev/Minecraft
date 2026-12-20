@@ -115,7 +115,7 @@ function seededRandom(seed) {
 }
 
 function createPlainsGroundTexture() {
-  // Mobile-sized continuous natural grass turf; no exposed brown dirt between 3D blades.
+  // Seamless, mobile-sized turf atlas: layered organic patches and fine blade-like marks.
   const size = 512;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
@@ -123,30 +123,44 @@ function createPlainsGroundTexture() {
   const random = seededRandom(731942);
   ctx.fillStyle = '#526b3d';
   ctx.fillRect(0, 0, size, size);
-  const grassTones = ['#607b45', '#49643a', '#71864c', '#3f5b35', '#829052', '#566f3d', '#687d43'];
-  // Overlapping fine flecks create a continuous turf surface rather than soil patches.
-  for (let i = 0; i < 6500; i++) {
+  const tones = ['#647b46', '#49643a', '#74864c', '#3f5934', '#899455', '#566d3d', '#6c8045', '#a0a16a'];
+  // Soft overlapping mottling avoids a tiled or painted-flat appearance.
+  for (let i = 0; i < 1800; i++) {
     const x = random() * size, y = random() * size;
-    const radius = 1 + random() * 11;
-    ctx.globalAlpha = 0.12 + random() * 0.30;
-    ctx.fillStyle = grassTones[Math.floor(random() * grassTones.length)];
-    ctx.beginPath();
-    ctx.ellipse(x, y, radius * (0.35 + random() * 0.8), radius * (0.12 + random() * 0.35), random() * Math.PI, 0, Math.PI * 2);
-    ctx.fill();
+    const radius = 3 + random() * 25;
+    const gradient = ctx.createRadialGradient(x, y, 0, x, y, radius);
+    gradient.addColorStop(0, tones[Math.floor(random() * tones.length)] + '99');
+    gradient.addColorStop(1, 'rgba(70,91,49,0)');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(x-radius, y-radius, radius*2, radius*2);
   }
-  for (let i = 0; i < 22500; i++) {
+  // Tiny directional strokes suggest dense short grass without adding geometry.
+  for (let i = 0; i < 42000; i++) {
     const x = random() * size, y = random() * size;
-    ctx.globalAlpha = 0.10 + random() * 0.22;
-    ctx.fillStyle = random() < 0.55 ? '#a0a36a' : '#293f2b';
-    const r = 0.35 + random() * 1.2;
-    ctx.fillRect(x, y, r, r * (1.2 + random() * 2.0));
+    const angle = random() * Math.PI;
+    const length = 1.2 + random() * 4.2;
+    ctx.globalAlpha = 0.10 + random() * 0.25;
+    ctx.strokeStyle = tones[Math.floor(random() * tones.length)];
+    ctx.lineWidth = 0.35 + random() * 0.85;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + Math.cos(angle) * length, y + Math.sin(angle) * length);
+    ctx.stroke();
+  }
+  // A restrained fine grain adds natural surface breakup at close range.
+  for (let i = 0; i < 18000; i++) {
+    const x = random() * size, y = random() * size;
+    const v = random() < 0.52 ? '#b0ad75' : '#263d2b';
+    ctx.globalAlpha = 0.08 + random() * 0.18;
+    ctx.fillStyle = v;
+    ctx.fillRect(x, y, 0.4 + random() * 0.8, 0.4 + random() * 1.2);
   }
   ctx.globalAlpha = 1;
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(52, 52);
-  texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  texture.repeat.set(1, 1);
+  texture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
   texture.generateMipmaps = true;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   return texture;
@@ -471,8 +485,10 @@ const VOXEL_KEEP_RADIUS = 3;
 const voxelChunks = new Map();
 const voxelChunkQueue = [];
 let lastChunkCenterKey = '';
+const voxelGroundTexture = createPlainsGroundTexture();
 const voxelTerrainMaterial = new THREE.MeshStandardMaterial({
-  vertexColors:true, roughness:1, metalness:0, flatShading:true, side:THREE.DoubleSide
+  map: voxelGroundTexture, vertexColors:true, roughness:1, metalness:0,
+  flatShading:true, side:THREE.DoubleSide
 });
 const voxelBlockGeometry = new THREE.BoxGeometry(1,1,1);
 const voxelTrunkMaterial = new THREE.MeshStandardMaterial({color:0x76502e,roughness:1,flatShading:true});
@@ -492,7 +508,7 @@ function buildVoxelChunk(cx, cz) {
   const x0 = cx * size, z0 = cz * size;
   const minY = -12;
   const random = voxelChunkRandom(cx, cz);
-  const pos = [], col = [], idx = [];
+  const pos = [], col = [], uv = [], idx = [];
   // Cache the 18×18 height sample grid (including a one-block border).
   // Neighbor heights are reused for all four side checks instead of recomputing noise.
   const stride = size + 2;
@@ -504,7 +520,12 @@ function buildVoxelChunk(cx, cz) {
   }
   const quad = (verts, rgb) => {
     const base = pos.length / 3;
-    for (const v of verts) { pos.push(v[0], v[1], v[2]); col.push(rgb[0], rgb[1], rgb[2]); }
+    for (const v of verts) {
+      pos.push(v[0], v[1], v[2]);
+      col.push(rgb[0], rgb[1], rgb[2]);
+      // World-space UVs keep the turf texture continuous across chunk seams.
+      uv.push(v[0] / 5, v[2] / 5);
+    }
     idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
   };
   for (let z = z0; z < z0 + size; z++) {
@@ -513,7 +534,7 @@ function buildVoxelChunk(cx, cz) {
       const top = heights[(localZ+1)*stride+(localX+1)];
       // One consistent grass color across every surface tile and streamed chunk.
       quad([[x,top,z],[x,top,z+1],[x+1,top,z+1],[x+1,top,z]],
-        [0.34, 0.52, 0.22]);
+        [1, 1, 1]);
       const sides = [
         { nx:x, nz:z-1, v:[[x,top,z],[x+1,top,z],[x+1,minY,z],[x,minY,z]] },
         { nx:x+1, nz:z, v:[[x+1,top,z],[x+1,top,z+1],[x+1,minY,z+1],[x+1,minY,z]] },
@@ -531,6 +552,7 @@ function buildVoxelChunk(cx, cz) {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geometry.setIndex(idx);
   geometry.computeVertexNormals();
   const mesh = new THREE.Mesh(geometry, voxelTerrainMaterial);
