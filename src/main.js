@@ -73,28 +73,41 @@ function createPlainsGroundTexture() {
   canvas.width = canvas.height = 1024;
   const ctx = canvas.getContext('2d', { alpha: false });
   const random = seededRandom(731942);
-  ctx.fillStyle = '#71894b';
+  // Broad, irregular patches make the ground read as a real grassland from a phone camera.
+  ctx.fillStyle = '#71884a';
   ctx.fillRect(0, 0, 1024, 1024);
-  for (let i = 0; i < 5200; i++) {
+  const patches = [
+    ['#9a965d', 0.23], ['#536f37', 0.25], ['#b0a16a', 0.12],
+    ['#3f6132', 0.18], ['#879b50', 0.22]
+  ];
+  for (let i = 0; i < 3100; i++) {
+    const [tone, weight] = patches[Math.floor(random() * patches.length)];
     const x = random() * 1024, y = random() * 1024;
-    const radius = 3 + random() * 24;
-    const tone = random();
-    ctx.globalAlpha = 0.035 + random() * 0.075;
-    ctx.fillStyle = tone < 0.20 ? '#9b8955' : tone < 0.42 ? '#4b6935' : '#a1a66a';
+    const rx = 5 + random() * 42, ry = 3 + random() * 22;
+    ctx.globalAlpha = weight * (0.55 + random() * 0.8);
+    ctx.fillStyle = tone;
     ctx.beginPath();
-    ctx.ellipse(x, y, radius * (0.8 + random()), radius * (0.35 + random() * 0.7), random() * Math.PI, 0, Math.PI * 2);
+    ctx.ellipse(x, y, rx, ry, random() * Math.PI, 0, Math.PI * 2);
     ctx.fill();
   }
-  for (let i = 0; i < 42000; i++) {
+  // Fine blades, dry stems and tiny soil flecks add visible texture at ground level.
+  for (let i = 0; i < 76000; i++) {
     const x = random() * 1024, y = random() * 1024;
-    const length = 1 + random() * 5;
-    ctx.globalAlpha = 0.10 + random() * 0.22;
-    ctx.strokeStyle = random() < 0.16 ? '#b0a16a' : random() < 0.55 ? '#3e6330' : '#9bad62';
-    ctx.lineWidth = 0.45 + random() * 0.8;
+    const tone = random();
+    ctx.globalAlpha = 0.12 + random() * 0.28;
+    ctx.strokeStyle = tone < 0.18 ? '#c0a66b' : tone < 0.48 ? '#344f2c' : tone < 0.76 ? '#b0bd70' : '#607c3b';
+    ctx.lineWidth = 0.45 + random() * 1.05;
+    const length = 1 + random() * 8;
     ctx.beginPath();
     ctx.moveTo(x, y);
-    ctx.lineTo(x + (random() - 0.5) * 2.2, y - length);
+    ctx.lineTo(x + (random() - 0.5) * 3, y - length);
     ctx.stroke();
+  }
+  for (let i = 0; i < 1800; i++) {
+    ctx.globalAlpha = 0.18 + random() * 0.22;
+    ctx.fillStyle = random() < 0.5 ? '#b7a77a' : '#4d4a35';
+    const x = random() * 1024, y = random() * 1024;
+    ctx.fillRect(x, y, 1 + random() * 2.5, 1 + random() * 2);
   }
   ctx.globalAlpha = 1;
   const texture = new THREE.CanvasTexture(canvas);
@@ -103,7 +116,6 @@ function createPlainsGroundTexture() {
   texture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
   return texture;
 }
-
 async function loadPlainsBiome() {
   const status = document.querySelector('.map-status');
   try {
@@ -124,7 +136,7 @@ async function loadPlainsBiome() {
         positions.push(x, y, z);
         const variation = Math.sin(x * 0.11) * Math.cos(z * 0.09) * 0.025
           + Math.sin((x + z) * 0.19) * 0.012;
-        const shade = THREE.MathUtils.clamp(0.92 + variation - Math.max(0, y - 3.0) * 0.012, 0.82, 1.0);
+        const shade = THREE.MathUtils.clamp(0.84 + variation * 2.2 - Math.max(0, y - 3.0) * 0.018, 0.70, 1.02);
         color.setRGB(0.88 * shade, 0.94 * shade, 0.78 * shade);
         colors.push(color.r, color.g, color.b);
         if (ix < segments && iz < segments) {
@@ -161,8 +173,8 @@ async function loadPlainsBiome() {
       0,0,0, -0.025,0.30,-0.065, 0.025,0.34,-0.015
     ], 3));
     grassGeometry.computeVertexNormals();
-    const grassMaterial = new THREE.MeshStandardMaterial({ color: 0x8ba85a, roughness: 1, side: THREE.DoubleSide });
-    const grass = new THREE.InstancedMesh(grassGeometry, grassMaterial, 7600);
+    const grassMaterial = new THREE.MeshStandardMaterial({ color: 0x91a95b, roughness: 1, side: THREE.DoubleSide });
+    const grass = new THREE.InstancedMesh(grassGeometry, grassMaterial, 11200);
     const dummy = new THREE.Object3D();
     for (let i = 0; i < grass.count; i++) {
       const x = (random() - 0.5) * 344;
@@ -178,14 +190,20 @@ async function loadPlainsBiome() {
     grass.frustumCulled = false;
     world.add(grass);
 
-    // Scattered low-poly deciduous trees: trunks and layered crowns are instanced.
+    // Layered deciduous trees: tapered trunks, visible branches and irregular foliage clusters.
     const treeCount = 42;
-    const trunkGeometry = new THREE.CylinderGeometry(0.16, 0.24, 2.5, 5);
+    const trunkGeometry = new THREE.CylinderGeometry(0.13, 0.25, 3.15, 7);
     const trunkMaterial = new THREE.MeshStandardMaterial({ color: 0x69503a, roughness: 1 });
     const trunks = new THREE.InstancedMesh(trunkGeometry, trunkMaterial, treeCount);
-    const crownGeometry = new THREE.SphereGeometry(1.35, 8, 6);
-    const crownMaterial = new THREE.MeshStandardMaterial({ color: 0x527d3d, roughness: 1, flatShading: true });
-    const crowns = new THREE.InstancedMesh(crownGeometry, crownMaterial, treeCount * 4);
+    const branchGeometry = new THREE.CylinderGeometry(0.055, 0.105, 1, 5);
+    const branchMaterial = new THREE.MeshStandardMaterial({ color: 0x76583d, roughness: 1 });
+    const branches = new THREE.InstancedMesh(branchGeometry, branchMaterial, treeCount * 3);
+    const crownGeometry = new THREE.SphereGeometry(1, 10, 7);
+    const crownMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true });
+    const crowns = new THREE.InstancedMesh(crownGeometry, crownMaterial, treeCount * 7);
+    const up = new THREE.Vector3(0, 1, 0);
+    const branchDirection = new THREE.Vector3();
+    const crownPalette = [0x416b35, 0x527d3d, 0x638a43, 0x73934a, 0x496f36];
     for (let i = 0; i < treeCount; i++) {
       let x = 0, z = 0;
       for (let attempt = 0; attempt < 12; attempt++) {
@@ -194,31 +212,52 @@ async function loadPlainsBiome() {
         if (Math.hypot(x, z) > 26) break;
       }
       const y = plainsHeight(x, z);
-      const scale = 0.78 + random() * 0.55;
-      dummy.position.set(x, y + 1.2 * scale, z);
+      const scale = 0.82 + random() * 0.62;
+      dummy.position.set(x, y + 1.52 * scale, z);
       dummy.scale.set(scale, scale, scale);
       dummy.rotation.set(0, random() * Math.PI * 2, 0);
       dummy.updateMatrix();
       trunks.setMatrixAt(i, dummy.matrix);
-      const canopy = [
-        [0, 3.15, 0, 1.0],
-        [-0.88, 2.95, 0.12, 0.66],
-        [0.82, 3.0, -0.18, 0.70],
-        [0.05, 3.85, 0.08, 0.68]
-      ];
-      canopy.forEach(([ox, oy, oz, size], layer) => {
-        dummy.position.set(x + ox * scale, y + oy * scale, z + oz * scale);
-        dummy.scale.set(scale * size, scale * size * (layer === 0 ? 1.05 : 0.95), scale * size);
-        dummy.rotation.set(random() * 0.12, random() * Math.PI * 2, random() * 0.12);
+
+      for (let b = 0; b < 3; b++) {
+        const angle = (b / 3) * Math.PI * 2 + random() * 0.45;
+        const length = (1.05 + random() * 0.5) * scale;
+        branchDirection.set(Math.cos(angle) * 0.82, 0.48 + random() * 0.25, Math.sin(angle) * 0.82).normalize();
+        const branchMid = new THREE.Vector3(x, y + (2.0 + random() * 0.45) * scale, z)
+          .addScaledVector(branchDirection, length * 0.5);
+        dummy.position.copy(branchMid);
+        dummy.quaternion.setFromUnitVectors(up, branchDirection);
+        dummy.scale.set(scale, length, scale);
         dummy.updateMatrix();
-        crowns.setMatrixAt(i * 4 + layer, dummy.matrix);
+        branches.setMatrixAt(i * 3 + b, dummy.matrix);
+      }
+
+      const canopy = [
+        [0, 3.35, 0, 1.08, 1.0, 1.0],
+        [-0.88, 3.05, 0.12, 0.76, 0.82, 0.82],
+        [0.82, 3.12, -0.18, 0.80, 0.88, 0.86],
+        [0.08, 3.92, 0.10, 0.76, 0.86, 0.78],
+        [-0.35, 2.72, -0.62, 0.65, 0.70, 0.76],
+        [0.48, 2.78, 0.62, 0.68, 0.74, 0.72],
+        [0.12, 3.25, 0.72, 0.58, 0.70, 0.66]
+      ];
+      canopy.forEach(([ox, oy, oz, sx, sy, sz], layer) => {
+        const jitter = 0.88 + random() * 0.24;
+        dummy.position.set(x + ox * scale, y + oy * scale, z + oz * scale);
+        dummy.scale.set(scale * sx * jitter, scale * sy * jitter, scale * sz * jitter);
+        dummy.rotation.set(random() * 0.2, random() * Math.PI * 2, random() * 0.2);
+        dummy.updateMatrix();
+        const index = i * canopy.length + layer;
+        crowns.setMatrixAt(index, dummy.matrix);
+        crowns.setColorAt(index, new THREE.Color(crownPalette[Math.floor(random() * crownPalette.length)]));
       });
-      mapObstacles.push({ x, z, radius: 1.05 * scale });
+      mapObstacles.push({ x, z, radius: 1.15 * scale });
     }
     trunks.instanceMatrix.needsUpdate = true;
+    branches.instanceMatrix.needsUpdate = true;
     crowns.instanceMatrix.needsUpdate = true;
-    world.add(trunks, crowns);
-
+    if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
+    world.add(trunks, branches, crowns);
     // Small scattered stones, also instanced to avoid hundreds of draw calls.
     const stoneCount = 95;
     const stoneGeometry = new THREE.DodecahedronGeometry(0.55, 0);
