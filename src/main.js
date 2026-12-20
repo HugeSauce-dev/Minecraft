@@ -96,12 +96,11 @@ async function loadPhotorealisticGrassMaps(material) {
   // Poly Haven Grass Medium 02 (CC0): scanned blade atlas and PBR maps.
   // 1K maps keep the texture memory reasonable on mobile devices.
   const loader = new THREE.TextureLoader();
-  const base = 'https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/grass_medium_02/grass_medium_02_';
+  const textureBase = 'https://dl.polyhaven.org/file/ph-assets/Textures/';
   const maps = [
-    ['map', base + 'diff_1k.jpg', THREE.SRGBColorSpace],
-    ['alphaMap', base + 'alpha_1k.jpg', null],
-    ['normalMap', base + 'nor_gl_1k.jpg', null],
-    ['roughnessMap', base + 'rough_1k.jpg', null]
+    ['map', textureBase + 'jpg/1k/grass_medium_02/grass_medium_02_diff_1k.jpg', THREE.SRGBColorSpace],
+    ['alphaMap', textureBase + 'png/1k/grass_medium_02/grass_medium_02_alpha_1k.png', null],
+    ['normalMap', textureBase + 'jpg/1k/grass_medium_02/grass_medium_02_nor_gl_1k.jpg', null]
   ];
   const results = await Promise.allSettled(maps.map(async ([kind, url, colorSpace]) => {
     const texture = await loader.loadAsync(url);
@@ -280,7 +279,7 @@ async function loadPlainsBiome() {
       roughness: 1,
       metalness: 0,
       side: THREE.DoubleSide,
-      alphaTest: 0.32,
+      alphaTest: 0.42,
       transparent: false,
       vertexColors: true
     });
@@ -297,7 +296,7 @@ async function loadPlainsBiome() {
       dummy.rotation.set(0, random() * Math.PI * 2, (random() - 0.5) * 0.045);
       dummy.updateMatrix();
       grass.setMatrixAt(i, dummy.matrix);
-      grassColor.setHSL(0.25 + random() * 0.025, 0.12 + random() * 0.12, 0.86 + random() * 0.12);
+      // Preserve the scanned diffuse texture; near-white instance tint avoids bleaching it.\n      grassColor.setRGB(1, 1, 1);
       grass.setColorAt(i, grassColor);
     }
     grass.instanceMatrix.needsUpdate = true;
