@@ -74,7 +74,8 @@ async function loadHighlandTrail() {
       node.geometry.computeBoundingBox();
       const bounds = new THREE.Box3().setFromObject(node);
       const size = bounds.getSize(new THREE.Vector3());
-      if (node.name.toLowerCase().includes('sampled collision geometry')) {
+      const terrainLabel = (node.name + ' ' + (node.geometry.name || '')).toLowerCase();
+      if (/terrain surface|sampled collision geometry/.test(terrainLabel) && !/terrain edge|not a walkable/.test(terrainLabel)) {
         terrainMesh = node;
         node.receiveShadow = true;
       } else if (/pine trunk|mossy hill boulder/i.test(node.name)) {
@@ -86,7 +87,24 @@ async function loadHighlandTrail() {
       if (Array.isArray(node.material)) node.material.forEach((material) => { material.side = THREE.DoubleSide; });
       else if (node.material) node.material.side = THREE.DoubleSide;
     });
-    if (!terrainMesh) throw new Error('Walkable terrain surface was missing from Highland Trail GLB');
+    // Some GLB exporters put the descriptive name on the mesh geometry while
+    // the Three.js object receives a generated node name. If that happens, use
+    // the largest non-edge horizontal mesh as the walkable surface.
+    if (!terrainMesh) {
+      let largestFootprint = 0;
+      mapRoot.traverse((node) => {
+        if (!node.isMesh || !node.geometry || /terrain edge|not a walkable/i.test(node.name + ' ' + (node.geometry.name || ''))) return;
+        const bounds = new THREE.Box3().setFromObject(node);
+        const size = bounds.getSize(new THREE.Vector3());
+        const footprint = size.x * size.z;
+        if (Number.isFinite(footprint) && footprint > largestFootprint) {
+          largestFootprint = footprint;
+          terrainMesh = node;
+        }
+      });
+      if (terrainMesh) console.warn('Highland Trail: selected walkable surface by largest mesh footprint fallback.');
+    }
+    if (!terrainMesh) throw new Error('Walkable terrain surface was missing: no terrain mesh or valid fallback mesh was found in Highland Trail GLB');
     terrainMesh.updateWorldMatrix(true, false);
     scene.add(mapRoot);
     mapRoot.updateMatrixWorld(true);
