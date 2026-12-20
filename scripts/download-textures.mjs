@@ -114,6 +114,15 @@ if (terrainGlb.toString('ascii', 0, 4) !== 'glTF') throw new Error('Highland Tra
 const actualGlbHash = createHash('sha256').update(terrainGlb).digest('hex');
 if (actualGlbHash !== terrainGlbSha256) throw new Error('Highland Trail GLB checksum mismatch: ' + actualGlbHash);
 const report = JSON.parse(terrainReport.toString('utf8'));
+const sceneData = JSON.parse(terrainScene.toString('utf8'));
+const glbJsonLength = terrainGlb.readUInt32LE(12);
+const glbJson = JSON.parse(terrainGlb.toString('utf8', 20, 20 + glbJsonLength));
+console.log('Highland Trail scene metadata keys: ' + Object.keys(sceneData).join(', '));
+console.log('Highland Trail navigation metadata: ' + JSON.stringify(sceneData.navigation || sceneData.heightfield || sceneData.colliders || null).slice(0, 1800));
+console.log('Highland Trail GLB extensions: ' + JSON.stringify(glbJson.extensionsUsed || []));
+console.log('Highland Trail GLB meshes: ' + JSON.stringify((glbJson.meshes || []).map(mesh => mesh.name || 'unnamed')));
+console.log('Highland Trail GLB nodes: ' + JSON.stringify((glbJson.nodes || []).map(node => node.name || 'unnamed')));
+
 if (report.id !== 'highland-trail' || report.variants?.lightweight?.triangles !== 7002) throw new Error('Highland Trail terrain report did not match the expected lightweight asset');
 const modelRoot = join(process.cwd(), 'public', 'models');
 await mkdir(modelRoot, { recursive: true });
