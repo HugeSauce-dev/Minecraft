@@ -1,11 +1,11 @@
-import { access, readdir, readFile, stat } from 'node:fs/promises';
+import { access, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const root = process.cwd();
 const htmlPath = join(root, 'dist', 'index.html');
 await access(htmlPath);
 const html = await readFile(htmlPath, 'utf8');
-const scripts = [...html.matchAll(/src="([^"]+\\.js)"/g)].map(match => match[1]);
+const scripts = [...html.matchAll(/src="([^"]+\.js)"/g)].map(match => match[1]);
 if (!scripts.length) throw new Error('Vite build did not emit a JavaScript entry point');
 let bundleText = '';
 for (const script of scripts) {
