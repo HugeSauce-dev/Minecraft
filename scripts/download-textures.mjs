@@ -79,7 +79,7 @@ for (const asset of assets) {
     console.log(`Installed ${asset.id}: ${[...entries.keys()].filter(name => name.startsWith(prefix)).join(', ')}`);
   } catch (error) {
     await rm(join(outputRoot, `${asset.folder}-staging`), { recursive: true, force: true });
-    console.warn(`Could not download ${asset.id}: ${error.message}. Continuing with built-in procedural textures.`);
+    console.warn(`Could not download ${asset.id}: ${error.message}. Continuing with the material fallback.`);
   }
 }
 
