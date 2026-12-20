@@ -16,12 +16,12 @@ for (const script of scripts) {
   if (!info.isFile() || info.size === 0) throw new Error('Missing or empty game bundle: ' + path);
   bundleText += await readFile(path, 'utf8');
 }
-if (!bundleText.includes('Plains biome') || !bundleText.includes('Walkable Plains Terrain Surface')) {
-  throw new Error('Built game bundle does not contain the generated plains terrain implementation');
+if (!bundleText.includes('Minecraft-style voxel world') || !bundleText.includes('Voxel terrain chunk')) {
+  throw new Error('Built game bundle does not contain the seeded voxel world generator');
 }
-if (!bundleText.includes('Mobile optimized 3D grass ground cover')) {
-  throw new Error('Built game bundle is missing the optimized 3D grass layer');
+if (!bundleText.includes('Create New World') || !bundleText.includes('World ready')) {
+  throw new Error('Built game bundle is missing world creation or ready-state handling');
 }
-console.log('Verified VoxelCraft Plains game bundle. Terrain is generated locally; no downloaded map files are required.');
+console.log('Verified VoxelCraft seeded voxel world bundle. Terrain is generated locally in mobile-sized chunks.');
 
 
