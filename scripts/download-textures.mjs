@@ -108,12 +108,33 @@ for (const asset of modelAssets) {
   const destination = join(modelRoot, asset.name);
   const staging = join(modelRoot, `${asset.name}.staging`);
   try {
-    const response = await fetch(asset.url, {
-      redirect: 'follow',
-      headers: { 'user-agent': 'VoxelCraft asset builder/1.0' },
-      signal: AbortSignal.timeout(25000)
-    });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    // Innerscene occasionally returns transient 521/5xx errors. Retry the
+    // required terrain download before failing the production build.
+    let response = null;
+    let lastDownloadError = null;
+    for (let attempt = 1; attempt <= 6; attempt++) {
+      try {
+        response = await fetch(asset.url, {
+          redirect: 'follow',
+          headers: {
+            'user-agent': 'VoxelCraft asset builder/1.0',
+            'cache-control': 'no-cache'
+          },
+          signal: AbortSignal.timeout(60000)
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        break;
+      } catch (error) {
+        lastDownloadError = error;
+        response = null;
+        if (attempt < 6) {
+          const delayMs = attempt * 5000;
+          console.warn(`Terrain download attempt ${attempt}/6 failed: ${error.message}. Retrying in ${delayMs / 1000}s.`);
+          await new Promise(resolve => setTimeout(resolve, delayMs));
+        }
+      }
+    }
+    if (!response) throw new Error(`Download failed after 6 attempts: ${lastDownloadError?.message || 'unknown network error'}`);
     const bytes = Buffer.from(await response.arrayBuffer());
     if (bytes.length < 100 || bytes.toString('ascii', 0, 4) !== 'glTF') throw new Error('Response is not a valid GLB file');
     await writeFile(staging, bytes);
