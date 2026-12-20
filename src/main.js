@@ -538,21 +538,8 @@ function buildVoxelChunk(cx, cz) {
   worldRoot.add(mesh);
   terrainMeshes.push(mesh);
 
-  // Deterministic block trees and stones are generated per chunk.
-  // Trees are intentionally disabled for this clean, flat-world preset.
-  const stones = new THREE.InstancedMesh(voxelBlockGeometry, voxelStoneMaterial, 8);
-  const dummy = new THREE.Object3D();
-  let stoneCount = 0;
-  for(let i=0;i<8;i++) {
-    const x=x0+Math.floor(random()*size), z=z0+Math.floor(random()*size);
-    const y=voxelTerrainHeight(x+0.5,z+0.5)+1, scale=0.3+random()*0.4;
-    dummy.position.set(x+0.5,y+scale/2,z+0.5); dummy.scale.set(scale,scale,scale);
-    dummy.rotation.set(0,Math.floor(random()*4)*Math.PI/2,0); dummy.updateMatrix();
-    stones.setMatrixAt(stoneCount++,dummy.matrix);
-  }
-  stones.count=stoneCount; stones.instanceMatrix.needsUpdate=true;
-  worldRoot.add(stones);
-  voxelChunks.set(key,{cx,cz,meshes:[mesh,stones]});
+  // Flat-world preset: no trees, stones, or other generated ground props.
+  voxelChunks.set(key,{cx,cz,meshes:[mesh]});
   terrainBounds = terrainBounds || new THREE.Box3();
   terrainBounds.expandByObject(mesh);
 }
