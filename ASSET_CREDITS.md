@@ -12,4 +12,5 @@ The build downloads the 1K-JPG PBR archives from ambientCG and extracts the base
 # 3D grass and stone models
 
 - Wild Grass Clump by tevy — https://tevy.dev/models/grass-clump — CC0 1.0 Universal. The build downloads the LOD1 and LOD2 GLB meshes for efficient mobile instancing.
-- Stylized Trees and Rocks Kit by 3DAssets.dev — https://3dassets.dev/packs/stylized-trees-and-rocks-kit — CC0 1.0 Universal. The build downloads the small, medium, large and mossy boulders, plus the rock pile as separate GLB models.
+- Weathered Rock by Jenelle van Heerden (Poly Haven), served via Mint — https://mint.gg/free-3d-models/weathered-boulder — CC0 1.0 Universal. The GLB embeds its albedo, normal and roughness textures; 14,844 triangles.
+- Desert Boulder Set by Innerscene — https://www.innerscene.com/tools/library/3d-parts/desert-boulder-set-cd1cecc6 — CC0 1.0 Universal. Ten naturally varied sandstone boulders in one lightweight GLB group.
