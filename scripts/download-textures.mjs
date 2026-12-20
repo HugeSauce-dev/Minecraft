@@ -96,13 +96,11 @@ const modelAssets = [
     name: 'weathered-rock.glb',
     url: 'https://mint.gg/examples/library-imports/weathered-boulder.glb'
   },
-  {
-    name: 'desert-boulder-set.glb',
-    url: 'https://www.innerscene.com/api/library/desert-boulder-set-cd1cecc6/download'
-  }
 ];
 const modelRoot = join(process.cwd(), 'public', 'models');
 await mkdir(modelRoot, { recursive: true });
+// Remove any stale copy left by older builds; Innerscene's endpoint is not used.
+await rm(join(modelRoot, 'desert-boulder-set.glb'), { force: true });
 for (const asset of modelAssets) {
   const destination = join(modelRoot, asset.name);
   const staging = join(modelRoot, `${asset.name}.staging`);
