@@ -33,9 +33,21 @@ gltfLoader.setMeshoptDecoder(MeshoptDecoder);
 const modelCache = new Map();
 function loadModel(url) {
   if (!modelCache.has(url)) {
-    modelCache.set(url, new Promise((resolve, reject) => {
-      gltfLoader.load(url, (gltf) => resolve(gltf.scene), undefined, reject);
-    }));
+    modelCache.set(url, (async () => {
+      const assetUrl = new URL(url, document.baseURI);
+      const response = await fetch(assetUrl.href, { cache: 'no-store' });
+      if (!response.ok) {
+        throw new Error(`Terrain asset request failed: HTTP ${response.status} at ${assetUrl.pathname}`);
+      }
+      const data = await response.arrayBuffer();
+      if (data.byteLength < 20) throw new Error('Terrain GLB response was empty or truncated');
+      const resourcePath = new URL('.', assetUrl).href;
+      return await new Promise((resolve, reject) => {
+        gltfLoader.parse(data, resourcePath, (gltf) => resolve(gltf.scene), (error) => {
+          reject(new Error(`Terrain GLB parse failed: ${error?.message || error || 'unknown GLTF error'}`));
+        });
+      });
+    })());
   }
   return modelCache.get(url);
 }
