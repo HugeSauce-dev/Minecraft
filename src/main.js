@@ -167,6 +167,8 @@ async function loadPlainsBiome() {
     if (status) status.textContent = 'Generating plains biome…';
     const world = new THREE.Group();
     world.name = 'VoxelCraft Plains • original procedural world';
+    // Shared transform helper used for every instanced terrain prop.
+    const dummy = new THREE.Object3D();
     const segments = 160;
     const halfSize = 180;
     const positions = [];
