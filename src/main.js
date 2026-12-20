@@ -77,7 +77,17 @@ async function loadHighlandTrail() {
     if (!terrainMesh) throw new Error('Walkable terrain surface was missing from Highland Trail GLB');
     terrainMesh.updateWorldMatrix(true, false);
     scene.add(mapRoot);
-    if (player) player.position.y = terrainHeight(player.position.x, player.position.z);
+    if (player) {
+      const spawnCandidates = [[0, 0], [0, 4], [4, 0], [0, -4], [-4, 0], [6, 6], [-6, 6], [6, -6], [-6, -6]];
+      const safeSpawn = spawnCandidates.find(([x, z]) => mapObstacles.every((obstacle) => {
+        const dx = x - obstacle.x;
+        const dz = z - obstacle.z;
+        const minimum = 0.38 + obstacle.radius;
+        return dx * dx + dz * dz >= minimum * minimum;
+      })) || [0, 0];
+      player.position.set(safeSpawn[0], terrainHeight(safeSpawn[0], safeSpawn[1]), safeSpawn[1]);
+      target.set(player.position.x, player.position.y + 1.35, player.position.z);
+    }
     if (status) status.textContent = 'Highland Trail ready';
     updateCamera();
   } catch (error) {
