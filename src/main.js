@@ -125,17 +125,22 @@ function terrainHeight(x, z) {
   // on every rendered frame while the player stands or walks within a cell.
   const key = `${Math.round(x * 2)}:${Math.round(z * 2)}`;
   if (key === terrainCacheKey) return terrainCacheHeight;
-  // Cast from above the actual imported model bounds, not a guessed world height.
-  const originY = importedTerrainBounds.max.y + 10;
+  // Cast well above the complete terrain bounds. A missed ray must never
+  // place the player at the bottom of a hill, where the camera can be buried.
+  const size = importedTerrainBounds.getSize(new THREE.Vector3());
+  const originY = importedTerrainBounds.max.y + Math.max(100, size.y + 50);
   terrainProbe.set(new THREE.Vector3(x, originY, z), new THREE.Vector3(0, -1, 0));
   terrainProbe.near = 0;
-  terrainProbe.far = importedTerrainBounds.getSize(new THREE.Vector3()).y + 20;
-  const hit = terrainProbe.intersectObjects(importedTerrainMeshes, false)[0];
+  terrainProbe.far = size.y + Math.max(200, size.y + 100);
+  const hit = terrainProbe.intersectObjects(importedTerrainMeshes, true)[0];
   if (hit) {
     terrainCacheKey = key;
     terrainCacheHeight = hit.point.y;
+    return terrainCacheHeight;
   }
-  return hit ? terrainCacheHeight : importedTerrainBounds.min.y;
+  // Keep the player above the visible terrain if an unusual mesh cannot be
+  // raycast (for example, malformed source normals or an edge outside bounds).
+  return importedTerrainBounds.max.y + 1;
 }
 
 // Decorative grass-blade and stone props are intentionally disabled. The PBR grass ground surface remains.
@@ -354,8 +359,13 @@ async function installRollingHillMap() {
       throw new Error(`Unexpected rolling-hill dimensions: ${terrainSize.toArray().join(', ')}`);
     }
     terrainCacheKey = '';
-    player.position.y = terrainHeight(player.position.x, player.position.z);
+    // Recompute world transforms before the first terrain sample, then spawn
+    // over the center of the imported map instead of trusting the old flat-map Y.
+    mapRoot.updateMatrixWorld(true);
+    terrainCacheKey = '';
+    player.position.set(0, terrainHeight(0, 0), 0);
     target.set(player.position.x, player.position.y + 1.35, player.position.z);
+    distance = 18;
     updateCamera();
     console.info('Installed visible CC0 rolling-hill terrain.', {
       meshCount: importedTerrainMeshes.length,
