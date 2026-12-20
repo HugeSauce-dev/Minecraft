@@ -188,6 +188,67 @@ function createGrassTuftGeometry() {
   return geometry;
 }
 
+function addCornerMountains(world) {
+  // Two low-poly, fully 3D rocky peaks sit in opposite map corners.
+  // Their broad bases extend just inside the world edge and are registered as solid obstacles.
+  const mountainSpecs = [
+    { x: -151, z: -151, radius: 54, height: 52, seed: 811 },
+    { x: 151, z: 151, radius: 49, height: 45, seed: 1927 }
+  ];
+  for (const spec of mountainSpecs) {
+    const random = seededRandom(spec.seed);
+    const rings = 18;
+    const segments = 48;
+    const positions = [];
+    const colors = [];
+    const indices = [];
+    const color = new THREE.Color();
+    const angular = Array.from({ length: segments }, () => 0.82 + random() * 0.36);
+    const phase = random() * Math.PI * 2;
+    for (let ring = 0; ring <= rings; ring++) {
+      const t = ring / rings;
+      const radiusFactor = t;
+      for (let segment = 0; segment <= segments; segment++) {
+        const angle = (segment / segments) * Math.PI * 2;
+        const aIndex = segment % segments;
+        const ridge = angular[aIndex];
+        const broadPeak = Math.pow(Math.max(0, 1 - t), 1.18) * spec.height;
+        const rockyVariation = (Math.sin(angle * 5 + phase) * 2.4
+          + Math.cos(angle * 9 - phase) * 1.15) * Math.pow(1 - t, 0.7);
+        const cliffSteps = Math.sin(t * 31 + angle * 3) * 0.75 * (0.25 + t);
+        const y = Math.max(0.35, broadPeak * ridge + rockyVariation + cliffSteps);
+        const irregularRadius = spec.radius * radiusFactor * (1 + 0.045 * Math.sin(angle * 7 + phase) + 0.025 * Math.cos(angle * 11));
+        const x = Math.cos(angle) * irregularRadius;
+        const z = Math.sin(angle) * irregularRadius;
+        positions.push(x, y, z);
+        const shade = THREE.MathUtils.clamp(0.72 + (y / spec.height) * 0.22
+          + Math.sin(angle * 6 + t * 22) * 0.045, 0.56, 1.0);
+        color.setRGB(0.47 * shade, 0.48 * shade, 0.46 * shade);
+        colors.push(color.r, color.g, color.b);
+        if (ring < rings && segment < segments) {
+          const a = ring * (segments + 1) + segment;
+          const b = a + segments + 1;
+          indices.push(a, b, a + 1, a + 1, b, b + 1);
+        }
+      }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    const rock = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+      color: 0xffffff, vertexColors: true, roughness: 1, metalness: 0, flatShading: true, side: THREE.DoubleSide
+    }));
+    rock.name = '3D corner mountain';
+    rock.position.set(spec.x, plainsHeight(spec.x, spec.z) - 1.0, spec.z);
+    rock.castShadow = false;
+    rock.receiveShadow = true;
+    world.add(rock);
+    mapObstacles.push({ x: spec.x, z: spec.z, radius: spec.radius * 0.78 });
+  }
+}
+
 function addGrassGroundCover(world, random) {
   // One draw call for 4,200 tufts; deliberately low-poly and mobile-friendly.
   const count = 4200;
@@ -285,7 +346,7 @@ async function loadPlainsBiome() {
     if (terrainBounds.isEmpty() || terrainBounds.getSize(new THREE.Vector3()).x < WORLD_SIZE - 0.1 || terrainBounds.getSize(new THREE.Vector3()).z < WORLD_SIZE - 0.1) {
       throw new Error('Generated plains terrain failed its 260m footprint validation');
     }
-    mapReady = true;
+    addCornerMountains(world);\n    mapReady = true;
     const initialSpawnY = terrainHeight(0, 0);
     if (Number.isFinite(initialSpawnY)) {
       player.position.set(0, initialSpawnY - 0.025, 0);
