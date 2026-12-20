@@ -355,7 +355,8 @@ async function loadPlainsBiome() {
     if (terrainBounds.isEmpty() || terrainBounds.getSize(new THREE.Vector3()).x < WORLD_SIZE - 0.1 || terrainBounds.getSize(new THREE.Vector3()).z < WORLD_SIZE - 0.1) {
       throw new Error('Generated plains terrain failed its 260m footprint validation');
     }
-    addCornerMountains(world);\n    mapReady = true;
+    addCornerMountains(world);
+    mapReady = true;
     const initialSpawnY = terrainHeight(0, 0);
     if (Number.isFinite(initialSpawnY)) {
       player.position.set(0, initialSpawnY - 0.025, 0);
