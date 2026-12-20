@@ -110,86 +110,78 @@ function createPlainsGroundTexture() {
   return texture;
 }
 
+
 function createMossPbrMaps() {
-  // Procedural, tileable moss PBR set: color, tangent-space normal, roughness and alpha.
+  // Multi-scale, tileable noise produces irregular colonies rather than a repeating green carpet.
   const size = 512;
-  const colorCanvas = document.createElement('canvas');
-  const normalCanvas = document.createElement('canvas');
-  const roughCanvas = document.createElement('canvas');
-  const alphaCanvas = document.createElement('canvas');
-  for (const canvas of [colorCanvas, normalCanvas, roughCanvas, alphaCanvas]) {
+  const canvases = Array.from({ length: 4 }, () => {
+    const canvas = document.createElement('canvas');
     canvas.width = canvas.height = size;
-  }
-  const colorCtx = colorCanvas.getContext('2d');
-  const normalCtx = normalCanvas.getContext('2d');
-  const roughCtx = roughCanvas.getContext('2d');
-  const alphaCtx = alphaCanvas.getContext('2d');
-  const colorImage = colorCtx.createImageData(size, size);
-  const normalImage = normalCtx.createImageData(size, size);
-  const roughImage = roughCtx.createImageData(size, size);
-  const alphaImage = alphaCtx.createImageData(size, size);
+    return canvas;
+  });
+  const [colorCanvas, normalCanvas, roughCanvas, alphaCanvas] = canvases;
+  const contexts = canvases.map(canvas => canvas.getContext('2d'));
+  const images = contexts.map(ctx => ctx.createImageData(size, size));
   const heights = new Float32Array(size * size);
-  const fract = (v) => v - Math.floor(v);
-  const smoothNoise = (x, y, scale, seed) => {
-    const a = Math.sin((x / scale + seed) * 6.283) * Math.cos((y / scale - seed) * 6.283);
-    const b = Math.sin((x / (scale * 0.47) - seed) * 6.283) * Math.cos((y / (scale * 0.61) + seed) * 6.283);
-    return a * 0.5 + b * 0.25;
+  const fract = v => v - Math.floor(v);
+  const hash = (x, y, seed) => fract(Math.sin((x + seed * 17.1) * 127.1 + (y - seed * 9.2) * 311.7) * 43758.5453);
+  const valueNoise = (x, y, cells, seed) => {
+    const gx = x / size * cells, gy = y / size * cells;
+    const ix = Math.floor(gx), iy = Math.floor(gy);
+    const fx = gx - ix, fy = gy - iy;
+    const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+    const a = hash(ix, iy, seed), b = hash(ix + 1, iy, seed);
+    const c = hash(ix, iy + 1, seed), d = hash(ix + 1, iy + 1, seed);
+    const ab = a + (b - a) * sx, cd = c + (d - c) * sx;
+    return ab + (cd - ab) * sy;
   };
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      const i = y * size + x;
-      const broad = smoothNoise(x, y, 86, 0.17);
-      const medium = smoothNoise(x, y, 27, 0.43);
-      const fine = smoothNoise(x, y, 7, 0.71);
-      const grain = fract(Math.sin((x + 17) * 127.1 + (y + 31) * 311.7) * 43758.5453) - 0.5;
-      const patch = broad * 0.52 + medium * 0.34 + fine * 0.14;
-      const coverage = THREE.MathUtils.smoothstep(patch + 0.16, -0.02, 0.40);
-      const h = patch * 0.72 + fine * 0.20 + grain * 0.035;
-      heights[i] = h;
-      const moss = THREE.MathUtils.clamp(0.72 + h * 0.40 + grain * 0.13, 0.28, 1);
-      const p = i * 4;
-      colorImage.data[p] = 42 + moss * 43;
-      colorImage.data[p + 1] = 67 + moss * 91;
-      colorImage.data[p + 2] = 25 + moss * 39;
-      colorImage.data[p + 3] = 255;
-      const alpha = THREE.MathUtils.clamp((coverage - 0.16) * 1.7, 0, 1);
-      alphaImage.data[p] = alpha * 255;
-      alphaImage.data[p + 1] = alpha * 255;
-      alphaImage.data[p + 2] = alpha * 255;
-      alphaImage.data[p + 3] = 255;
-      const rough = 190 + grain * 20 + fine * 12;
-      roughImage.data[p] = rough;
-      roughImage.data[p + 1] = rough;
-      roughImage.data[p + 2] = rough;
-      roughImage.data[p + 3] = 255;
+      const i = y * size + x, p = i * 4;
+      const macro = valueNoise(x, y, 5, 1);
+      const meso = valueNoise(x, y, 17, 2);
+      const fine = valueNoise(x, y, 63, 3);
+      const grain = hash(x, y, 4);
+      const colony = macro * 0.58 + meso * 0.29 + fine * 0.13;
+      // Sparse broken edges with exposed soil between colonies.
+      const coverage = THREE.MathUtils.smoothstep(colony + (fine - 0.5) * 0.10, 0.53, 0.69);
+      const height = (macro - 0.5) * 0.75 + (meso - 0.5) * 0.30 + (fine - 0.5) * 0.12;
+      heights[i] = height;
+      const variation = (fine - 0.5) * 17 + (grain - 0.5) * 7;
+      // Muted olive, forest and yellow-green flecks; avoid saturated cartoon greens.
+      images[0].data[p] = THREE.MathUtils.clamp(55 + height * 22 + variation, 0, 255);
+      images[0].data[p + 1] = THREE.MathUtils.clamp(67 + height * 38 + variation * 1.2, 0, 255);
+      images[0].data[p + 2] = THREE.MathUtils.clamp(35 + height * 15 + variation * 0.55, 0, 255);
+      images[0].data[p + 3] = 255;
+      const alpha = THREE.MathUtils.clamp((coverage - 0.10) * 1.45, 0, 1);
+      images[3].data[p] = images[3].data[p + 1] = images[3].data[p + 2] = alpha * 255;
+      images[3].data[p + 3] = 255;
+      const rough = 205 + (grain - 0.5) * 28 + (fine - 0.5) * 12;
+      images[2].data[p] = images[2].data[p + 1] = images[2].data[p + 2] = rough;
+      images[2].data[p + 3] = 255;
     }
   }
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      const i = y * size + x;
+      const i = y * size + x, p = i * 4;
       const left = heights[y * size + ((x + size - 1) % size)];
       const right = heights[y * size + ((x + 1) % size)];
       const up = heights[((y + size - 1) % size) * size + x];
       const down = heights[((y + 1) % size) * size + x];
-      const nx = (left - right) * 3.0;
-      const ny = (up - down) * 3.0;
+      const nx = (left - right) * 2.2, ny = (up - down) * 2.2;
       const length = Math.hypot(nx, ny, 1);
-      const p = i * 4;
-      normalImage.data[p] = (nx / length * 0.5 + 0.5) * 255;
-      normalImage.data[p + 1] = (ny / length * 0.5 + 0.5) * 255;
-      normalImage.data[p + 2] = (1 / length * 0.5 + 0.5) * 255;
-      normalImage.data[p + 3] = 255;
+      images[1].data[p] = (nx / length * 0.5 + 0.5) * 255;
+      images[1].data[p + 1] = (ny / length * 0.5 + 0.5) * 255;
+      images[1].data[p + 2] = (1 / length * 0.5 + 0.5) * 255;
+      images[1].data[p + 3] = 255;
     }
   }
-  colorCtx.putImageData(colorImage, 0, 0);
-  normalCtx.putImageData(normalImage, 0, 0);
-  roughCtx.putImageData(roughImage, 0, 0);
-  alphaCtx.putImageData(alphaImage, 0, 0);
+  contexts.forEach((ctx, i) => ctx.putImageData(images[i], 0, 0));
   const makeTexture = (canvas, colorSpace = THREE.NoColorSpace) => {
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = colorSpace;
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-    texture.repeat.set(104, 104);
+    texture.repeat.set(24, 24);
     texture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
     texture.generateMipmaps = true;
     texture.minFilter = THREE.LinearMipmapLinearFilter;
@@ -208,43 +200,59 @@ function addMossGroundCover(world, terrainGeometry, random) {
   const mossSurface = new THREE.Mesh(terrainGeometry, new THREE.MeshStandardMaterial({
     map: maps.color,
     normalMap: maps.normal,
-    normalScale: new THREE.Vector2(0.42, 0.42),
+    normalScale: new THREE.Vector2(0.28, 0.28),
     roughnessMap: maps.roughness,
     alphaMap: maps.alpha,
-    alphaTest: 0.42,
+    alphaTest: 0.48,
     roughness: 1,
     metalness: 0,
     side: THREE.DoubleSide,
     depthWrite: true
   }));
-  mossSurface.name = 'Procedural PBR moss carpet over dirt';
-  mossSurface.position.y = 0.018;
+  mossSurface.name = 'Natural patchy PBR moss over exposed dirt';
+  mossSurface.position.y = 0.024;
   mossSurface.renderOrder = 1;
   world.add(mossSurface);
 
-  // Raised, low-poly moss cushions add real silhouette and height without grass blades.
-  const cushionGeometry = new THREE.IcosahedronGeometry(0.42, 1);
-  const cushionMaterial = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    roughness: 1,
-    metalness: 0,
-    flatShading: true
+  // Low, irregular moss cushions are clustered in colonies instead of evenly scattered.
+  const geometry = new THREE.SphereGeometry(1, 7, 5);
+  const position = geometry.attributes.position;
+  for (let i = 0; i < position.count; i++) {
+    const n = 0.88 + random() * 0.22;
+    position.setXYZ(i, position.getX(i) * n, position.getY(i) * (0.92 + random() * 0.16), position.getZ(i) * n);
+  }
+  geometry.computeVertexNormals();
+  const material = new THREE.MeshStandardMaterial({
+    color: 0xffffff, roughness: 1, metalness: 0, vertexColors: true
   });
-  const count = 3200;
-  const cushions = new THREE.InstancedMesh(cushionGeometry, cushionMaterial, count);
-  cushions.name = 'Instanced raised 3D moss cushions';
+  const count = 1450;
+  const cushions = new THREE.InstancedMesh(geometry, material, count);
+  cushions.name = 'Clustered low-profile 3D moss colonies';
   const dummy = new THREE.Object3D();
-  const palette = [0x557b35, 0x668b3d, 0x789747, 0x466b32, 0x849d50];
+  const palette = [0x52683a, 0x657849, 0x747c45, 0x435a34, 0x817f4a, 0x5b7040];
+  const colonies = [];
+  for (let i = 0; i < 76; i++) {
+    colonies.push({
+      x: (random() - 0.5) * (WORLD_SIZE - 12),
+      z: (random() - 0.5) * (WORLD_SIZE - 12),
+      radius: 1.2 + random() * 5.8
+    });
+  }
   for (let i = 0; i < count; i++) {
-    const x = (random() - 0.5) * (WORLD_SIZE - 4);
-    const z = (random() - 0.5) * (WORLD_SIZE - 4);
-    const scale = 0.18 + random() * 0.42;
-    dummy.position.set(x, plainsHeight(x, z) + 0.035 + scale * 0.12, z);
-    dummy.scale.set(scale * (0.9 + random() * 0.7), scale * 0.34, scale * (0.8 + random() * 0.6));
-    dummy.rotation.set((random() - 0.5) * 0.22, random() * Math.PI * 2, (random() - 0.5) * 0.22);
+    const colony = colonies[Math.floor(random() * colonies.length)];
+    const angle = random() * Math.PI * 2;
+    const radius = Math.sqrt(random()) * colony.radius;
+    const x = THREE.MathUtils.clamp(colony.x + Math.cos(angle) * radius, -WORLD_PROP_LIMIT, WORLD_PROP_LIMIT);
+    const z = THREE.MathUtils.clamp(colony.z + Math.sin(angle) * radius, -WORLD_PROP_LIMIT, WORLD_PROP_LIMIT);
+    const scale = 0.13 + random() * 0.28;
+    dummy.position.set(x, plainsHeight(x, z) + 0.025 + scale * 0.045, z);
+    dummy.scale.set(scale * (0.8 + random() * 1.0), scale * (0.12 + random() * 0.12), scale * (0.75 + random() * 1.1));
+    dummy.rotation.set((random() - 0.5) * 0.12, random() * Math.PI * 2, (random() - 0.5) * 0.12);
     dummy.updateMatrix();
     cushions.setMatrixAt(i, dummy.matrix);
-    cushions.setColorAt(i, new THREE.Color(palette[Math.floor(random() * palette.length)]));
+    const tint = new THREE.Color(palette[Math.floor(random() * palette.length)]);
+    tint.multiplyScalar(0.82 + random() * 0.30);
+    cushions.setColorAt(i, tint);
   }
   cushions.instanceMatrix.needsUpdate = true;
   if (cushions.instanceColor) cushions.instanceColor.needsUpdate = true;
