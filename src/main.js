@@ -150,9 +150,9 @@ function createMossPbrMaps() {
       heights[i] = height;
       const variation = (fine - 0.5) * 17 + (grain - 0.5) * 7;
       // Muted olive, forest and yellow-green flecks; avoid saturated cartoon greens.
-      images[0].data[p] = THREE.MathUtils.clamp(55 + height * 22 + variation, 0, 255);
-      images[0].data[p + 1] = THREE.MathUtils.clamp(67 + height * 38 + variation * 1.2, 0, 255);
-      images[0].data[p + 2] = THREE.MathUtils.clamp(35 + height * 15 + variation * 0.55, 0, 255);
+      images[0].data[p] = THREE.MathUtils.clamp(77 + height * 20 + variation, 0, 255);
+      images[0].data[p + 1] = THREE.MathUtils.clamp(103 + height * 34 + variation * 1.2, 0, 255);
+      images[0].data[p + 2] = THREE.MathUtils.clamp(56 + height * 17 + variation * 0.55, 0, 255);
       images[0].data[p + 3] = 255;
       const alpha = THREE.MathUtils.clamp((coverage - 0.10) * 1.45, 0, 1);
       images[3].data[p] = images[3].data[p + 1] = images[3].data[p + 2] = alpha * 255;
@@ -218,7 +218,7 @@ function addMossGroundCover(world, terrainGeometry, random) {
     side: THREE.DoubleSide,
     depthWrite: true
   }));
-  mossSurface.name = 'Natural patchy PBR moss over exposed dirt';
+  mossSurface.name = 'Grass-matched natural PBR moss ground cover';
   mossSurface.position.y = 0.024;
   mossSurface.renderOrder = 1;
   world.add(mossSurface);
@@ -238,7 +238,7 @@ function addMossGroundCover(world, terrainGeometry, random) {
   const cushions = new THREE.InstancedMesh(geometry, material, count);
   cushions.name = 'Clustered low-profile 3D moss colonies';
   const dummy = new THREE.Object3D();
-  const palette = [0x52683a, 0x657849, 0x747c45, 0x435a34, 0x817f4a, 0x5b7040];
+  const palette = [0x607b45, 0x526b3d, 0x71864c, 0x49643a, 0x829052, 0x566f3d];
   const colonies = [];
   for (let i = 0; i < 76; i++) {
     colonies.push({
