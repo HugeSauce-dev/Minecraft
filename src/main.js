@@ -247,7 +247,7 @@ async function loadPlainsBiome() {
     mapReady = true;
     const initialSpawnY = terrainHeight(0, 0);
     if (Number.isFinite(initialSpawnY)) {
-      player.position.set(0, initialSpawnY + 0.18, 0);
+      player.position.set(0, initialSpawnY - 0.025, 0);
       player.visible = true;
       target.set(0, player.position.y + 1.35, 0);
       updateCamera();
@@ -355,7 +355,7 @@ async function loadPlainsBiome() {
     );
     if (!safeSpawn) throw new Error('Could not find a safe spawn on the generated plains terrain');
     const spawnY = terrainHeight(safeSpawn.x, safeSpawn.z);
-    player.position.set(safeSpawn.x, spawnY + 0.18, safeSpawn.z);
+    player.position.set(safeSpawn.x, spawnY - 0.025, safeSpawn.z);
     player.visible = true;
     target.set(player.position.x, player.position.y + 1.35, player.position.z);
     if (status) status.textContent = 'Plains biome ready · continuous grass ground cover';
@@ -755,7 +755,7 @@ function animate(time = 0) {
     const groundY = terrainHeight(player.position.x, player.position.z);
     if (Number.isFinite(groundY)) {
       // Tiny gait bounce and idle breathing are layered over terrain-following feet.
-      player.position.y = groundY + 0.18 + bodyBob + idleBreath;
+      player.position.y = groundY - 0.025 + bodyBob + idleBreath;
     }
     target.set(player.position.x, player.position.y + 1.35, player.position.z);
     updateCamera();
