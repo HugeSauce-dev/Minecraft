@@ -219,30 +219,51 @@ async function loadPlainsBiome() {
     world.add(ground);
     terrainMeshes.push(ground);
 
-    // One shared instanced grass mesh keeps draw calls low on mobile.
+    // Dense, crossed-blade grass carpet. Each tuft is one instanced mesh,
+    // keeping the full-world grass layer to a single draw call on mobile.
     const random = seededRandom(20261220);
+    const grassVertices = [];
+    const bladeDirections = [0, Math.PI / 2, Math.PI / 4, -Math.PI / 4];
+    for (const angle of bladeDirections) {
+      const dx = Math.cos(angle), dz = Math.sin(angle);
+      const px = -dz * 0.035, pz = dx * 0.035;
+      const tipX = dx * 0.035, tipZ = dz * 0.035;
+      const base = grassVertices.length / 3;
+      grassVertices.push(
+        px, 0, pz,
+        -px, 0, -pz,
+        tipX, 0.34, tipZ,
+        px, 0, pz,
+        tipX, 0.34, tipZ,
+        -px, 0, -pz
+      );
+    }
     const grassGeometry = new THREE.BufferGeometry();
-    grassGeometry.setAttribute('position', new THREE.Float32BufferAttribute([
-      0,0,0, -0.075,0.34,0, 0.025,0.32,0,
-      0,0,0, 0.065,0.29,0.025, 0.018,0.38,0,
-      0,0,0, -0.025,0.30,-0.065, 0.025,0.34,-0.015
-    ], 3));
+    grassGeometry.setAttribute('position', new THREE.Float32BufferAttribute(grassVertices, 3));
     grassGeometry.computeVertexNormals();
-    const grassMaterial = new THREE.MeshStandardMaterial({ color: 0x91a95b, roughness: 1, side: THREE.DoubleSide });
-    const grass = new THREE.InstancedMesh(grassGeometry, grassMaterial, 11200);
-    const dummy = new THREE.Object3D();
+    const grassMaterial = new THREE.MeshStandardMaterial({
+      color: 0xffffff, roughness: 1, side: THREE.DoubleSide, vertexColors: false
+    });
+    const grassCount = 28000;
+    const grass = new THREE.InstancedMesh(grassGeometry, grassMaterial, grassCount);
+    const grassColor = new THREE.Color();
     for (let i = 0; i < grass.count; i++) {
-      const x = (random() - 0.5) * 344;
-      const z = (random() - 0.5) * 344;
-      dummy.position.set(x, plainsHeight(x, z) + 0.08, z);
-      const scale = 0.55 + random() * 0.95;
-      dummy.scale.set(scale, scale, scale);
-      dummy.rotation.set(0, random() * Math.PI * 2, (random() - 0.5) * 0.18);
+      const x = (random() - 0.5) * 350;
+      const z = (random() - 0.5) * 350;
+      const y = plainsHeight(x, z);
+      dummy.position.set(x, y + 0.025, z);
+      const scale = 0.58 + random() * 1.05;
+      dummy.scale.set(scale, scale * (0.72 + random() * 0.55), scale);
+      dummy.rotation.set(0, random() * Math.PI * 2, (random() - 0.5) * 0.12);
       dummy.updateMatrix();
       grass.setMatrixAt(i, dummy.matrix);
+      // Natural olive-to-fresh-green variation avoids a uniform plastic carpet.
+      grassColor.setHSL(0.205 + random() * 0.055, 0.34 + random() * 0.22, 0.27 + random() * 0.15);
+      grass.setColorAt(i, grassColor);
     }
     grass.instanceMatrix.needsUpdate = true;
-    grass.frustumCulled = false;
+    if (grass.instanceColor) grass.instanceColor.needsUpdate = true;
+    grass.computeBoundingSphere();
     world.add(grass);
 
     // Layered deciduous trees: tapered trunks, visible branches and irregular foliage clusters.
