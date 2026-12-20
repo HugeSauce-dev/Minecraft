@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import './style.css';
 
 const app = document.querySelector('#app');
@@ -39,198 +40,65 @@ function seededRandom(seed) {
   };
 }
 
-// Shared deterministic placement state for lightweight map decorations and collision.
-const randomMap = seededRandom(0x51a7c3);
+// Highland Trail is the sole map asset. Its package is verified and installed at build time.
 const mapObstacles = [];
-
-function addUv2(geometry) {
-  const uv = geometry.attributes.uv;
-  if (uv && !geometry.attributes.uv2) geometry.setAttribute('uv2', new THREE.BufferAttribute(uv.array.slice(), 2));
-  return geometry;
+let player = null;
+let terrainMesh = null;
+let terrainLoaded = false;
+const terrainRaycaster = new THREE.Raycaster();
+const terrainDown = new THREE.Vector3(0, -1, 0);
+function terrainHeight(x, z) {
+  if (!terrainMesh) return 0;
+  terrainRaycaster.set(new THREE.Vector3(x, 120, z), terrainDown);
+  terrainRaycaster.near = 0;
+  terrainRaycaster.far = 260;
+  const hits = terrainRaycaster.intersectObject(terrainMesh, false);
+  return hits.length ? hits[0].point.y : 0;
 }
-function loadGroundPbr(folder, material, repeatX, repeatY) {
-  const loader = new THREE.TextureLoader();
-  const loadMap = async (name, colorSpace = THREE.NoColorSpace) => {
-    const texture = await loader.loadAsync(new URL(`textures/${folder}/${name}.jpg`, document.baseURI).href);
-    texture.colorSpace = colorSpace;
-    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-    texture.repeat.set(repeatX, repeatY);
-    texture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
-    texture.generateMipmaps = true;
-    texture.minFilter = THREE.LinearMipmapLinearFilter;
-    texture.magFilter = THREE.LinearFilter;
-    return texture;
-  };
-  return Promise.all([
-    loadMap('albedo', THREE.SRGBColorSpace),
-    loadMap('normal').catch(() => null),
-    loadMap('roughness').catch(() => null),
-    loadMap('ao').catch(() => null),
-    loadMap('height').catch(() => null),
-    loadMap('opacity').catch(() => null)
-  ]).then(([albedo, normal, roughness, ao, height, opacity]) => {
-    material.map = albedo;
-    if (normal) material.normalMap = normal;
-    if (roughness) material.roughnessMap = roughness;
-    if (ao) {
-      material.aoMap = ao;
-      material.aoMapIntensity = 0.82;
-    }
-    // Use the scanned grayscale height/displacement map for fine surface relief.
-    if (height) {
-      material.bumpMap = height;
-      material.bumpScale = folder === 'grass' ? 0.075 : folder === 'dirt' ? 0.12 : 0.08;
-    }
-    if (opacity) {
-      material.alphaMap = opacity;
-      material.alphaTest = 0.38;
-      material.transparent = false;
-      material.depthWrite = true;
-    }
-    material.needsUpdate = true;
-  }).catch((error) => {
-    console.warn(`Could not load ${folder} PBR textures; using the terrain's base material.`, error);
-  });
-}
-
-// The imported terrain loader has been removed.
-// VoxelCraft now uses a simple, reliable flat grassland surface.
-const mapGround = new THREE.Mesh(
-  new THREE.PlaneGeometry(360, 360, 1, 1),
-  new THREE.MeshStandardMaterial({ color: 0x638b45, roughness: 1 })
-);
-mapGround.rotation.x = -Math.PI / 2;
-mapGround.receiveShadow = true;
-mapGround.name = 'Flat grassland ground';
-scene.add(mapGround);
-function terrainHeight() { return 0; }
-
-// Decorative grass-blade and stone props are intentionally disabled. The PBR grass ground surface remains.
-
-const dummy = new THREE.Object3D();
-
-// Realistic woodland trees: tapered trunks, branching limbs, and clustered foliage.
-const treeCount = 34;
-const trunkMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 });
-const branchMaterial = trunkMaterial;
-const leafMaterial = new THREE.MeshStandardMaterial({
-  color: 0xffffff, roughness: 0.88, metalness: 0,
-  side: THREE.DoubleSide
-});
-loadGroundPbr('bark', trunkMaterial, null, 1.4, 2.8);
-// Clean green leaf geometry avoids dark opaque pixels from the leaf texture atlas.
-
-const trunkGeometry = new THREE.CylinderGeometry(0.105, 0.24, 3.15, 9, 3);
-const trunks = new THREE.InstancedMesh(trunkGeometry, trunkMaterial, treeCount);
-const branchGeometry = new THREE.CylinderGeometry(0.025, 0.095, 1, 6, 1);
-const branches = new THREE.InstancedMesh(branchGeometry, branchMaterial, treeCount * 7);
-// Alpha-cutout leaf cards show individual leaf silhouettes instead of opaque faceted blobs.
-const leafShape = new THREE.Shape();
-leafShape.moveTo(0, 0.42);
-leafShape.quadraticCurveTo(0.34, 0.22, 0.25, 0);
-leafShape.quadraticCurveTo(0.15, -0.25, 0, -0.42);
-leafShape.quadraticCurveTo(-0.15, -0.25, -0.25, 0);
-leafShape.quadraticCurveTo(-0.34, 0.22, 0, 0.42);
-const foliageGeometry = new THREE.ShapeGeometry(leafShape, 5);
-foliageGeometry.computeVertexNormals();
-const foliageMaterial = new THREE.MeshStandardMaterial({
-  color: 0x4f8a32, roughness: 0.86, metalness: 0,
-  side: THREE.DoubleSide, emissive: 0x102b08, emissiveIntensity: 0.12
-});
-const foliage = new THREE.InstancedMesh(foliageGeometry, foliageMaterial, treeCount * 72);
-foliage.instanceMatrix.setUsage(THREE.StaticDrawUsage);
-const branchStart = new THREE.Vector3();
-const branchEnd = new THREE.Vector3();
-const branchDirection = new THREE.Vector3();
-const branchMid = new THREE.Vector3();
-const upAxis = new THREE.Vector3(0, 1, 0);
-let branchCount = 0;
-let foliageCount = 0;
-let treesPlaced = 0;
-
-for (let i = 0; i < treeCount; i++) {
-  const x = randomMap() * 308 - 154;
-  const z = randomMap() * 88 - 44;
-  if (Math.hypot(x, z) < 12) continue;
-  const base = terrainHeight(x, z);
-  const scale = 0.82 + randomMap() * 0.55;
-  mapObstacles.push({ x, z, radius: 0.42 * scale });
-  const yawTree = randomMap() * Math.PI * 2;
-
-  dummy.position.set(x, base + 1.575 * scale, z);
-  dummy.rotation.set(0, yawTree, 0);
-  dummy.scale.set(scale, scale, scale);
-  dummy.updateMatrix();
-  trunks.setMatrixAt(treesPlaced, dummy.matrix);
-
-  // Branches grow diagonally from several heights around the trunk.
-  for (let b = 0; b < 7; b++) {
-    const angle = yawTree + b * (Math.PI * 2 / 7) + (randomMap() - 0.5) * 0.35;
-    const height = (1.05 + (b % 3) * 0.48) * scale;
-    const length = (0.9 - (b % 3) * 0.12) * scale;
-    branchStart.set(x, base + height, z);
-    branchEnd.set(
-      x + Math.cos(angle) * length,
-      base + height + (0.65 + randomMap() * 0.28) * scale,
-      z + Math.sin(angle) * length
-    );
-    branchDirection.subVectors(branchEnd, branchStart);
-    const branchLength = branchDirection.length();
-    branchMid.addVectors(branchStart, branchEnd).multiplyScalar(0.5);
-    dummy.position.copy(branchMid);
-    dummy.quaternion.setFromUnitVectors(upAxis, branchDirection.normalize());
-    dummy.scale.set(1, branchLength, 1);
-    dummy.updateMatrix();
-    branches.setMatrixAt(branchCount++, dummy.matrix);
+async function loadHighlandTrail() {
+  const status = document.querySelector('.map-status');
+  try {
+    status.textContent = 'Loading Highland Trail…';
+    const loader = new GLTFLoader();
+    const gltf = await loader.loadAsync(new URL('models/highland-trail.glb', document.baseURI).href);
+    const mapRoot = gltf.scene;
+    // Preserve vertical relief while fitting the 32 × 26 m source into the 360 m game boundary.
+    mapRoot.scale.set(360 / 32, 1, 360 / 26);
+    mapRoot.position.y = 1.15;
+    mapRoot.updateMatrixWorld(true);
+    const candidates = [];
+    mapRoot.traverse((node) => {
+      if (!node.isMesh || !node.geometry) return;
+      node.geometry.computeBoundingBox();
+      const bounds = new THREE.Box3().setFromObject(node);
+      const size = bounds.getSize(new THREE.Vector3());
+      const area = size.x * size.z;
+      if (area > 100) candidates.push({ mesh: node, score: area * (/terrain|ground|land/i.test(node.name) ? 2 : 1) });
+      node.castShadow = false;
+      node.receiveShadow = true;
+      if (Array.isArray(node.material)) node.material.forEach((material) => { material.side = THREE.DoubleSide; });
+      else if (node.material) node.material.side = THREE.DoubleSide;
+    });
+    candidates.sort((a, b) => b.score - a.score);
+    if (!candidates.length) throw new Error('No walkable terrain mesh was found in Highland Trail GLB');
+    terrainMesh = candidates[0].mesh;
+    terrainMesh.updateWorldMatrix(true, false);
+    scene.add(mapRoot);
+    terrainLoaded = true;
+    if (player) player.position.y = terrainHeight(player.position.x, player.position.z);
+    if (status) status.textContent = 'Highland Trail ready';
+    updateCamera();
+  } catch (error) {
+    console.error('Highland Trail map failed to load:', error);
+    if (status) status.textContent = 'Map failed: ' + (error?.message || 'unknown loading error');
   }
-
-  // Broad clusters of individually shaped green leaves create a full, readable canopy.
-  for (let c = 0; c < 6; c++) {
-    const angle = yawTree + c * (Math.PI * 2 / 6);
-    const ring = c < 4 ? 0.72 : 0.34;
-    const crownY = c < 4 ? 2.62 + (randomMap() - 0.5) * 0.5 : 3.22 + (randomMap() - 0.5) * 0.36;
-    const radius = (0.92 + randomMap() * 0.28) * scale;
-    const center = new THREE.Vector3(
-      x + Math.cos(angle) * ring * scale,
-      base + crownY * scale,
-      z + Math.sin(angle) * ring * scale
-    );
-    for (let leaf = 0; leaf < 12; leaf++) {
-      const leafAngle = randomMap() * Math.PI * 2;
-      const spread = randomMap() * radius * 0.62;
-      dummy.position.set(
-        center.x + Math.cos(leafAngle) * spread,
-        center.y + (randomMap() - 0.5) * radius * 0.7,
-        center.z + Math.sin(leafAngle) * spread
-      );
-      dummy.rotation.set(
-        (randomMap() - 0.5) * 1.0,
-        leafAngle + (randomMap() - 0.5) * 0.8,
-        (randomMap() - 0.5) * 0.85
-      );
-      const leafScale = 0.72 + randomMap() * 0.58;
-      dummy.scale.set(radius * 0.68 * leafScale, radius * 0.82 * leafScale, 1);
-      dummy.updateMatrix();
-      foliage.setMatrixAt(foliageCount, dummy.matrix);
-      const shade = 0.78 + randomMap() * 0.38;
-      foliage.setColorAt(foliageCount, new THREE.Color(0.62 * shade, 0.92 * shade, 0.42 * shade));
-      foliageCount++;
-    }
-  }
-  treesPlaced++;
 }
-trunks.count = treesPlaced;
-branches.count = branchCount;
-foliage.count = foliageCount;
-trunks.castShadow = branches.castShadow = true;
-foliage.castShadow = false;
-trunks.receiveShadow = branches.receiveShadow = foliage.receiveShadow = true;
-scene.add(trunks, branches, foliage);
+
 
 // Flowers removed: keep the terrain clear and uncluttered.
 
 // Simple, readable block-style explorer.
-const player = new THREE.Group();
+player = new THREE.Group();
 const skin = new THREE.MeshLambertMaterial({ color: 0xd6a477 });
 const shirt = new THREE.MeshLambertMaterial({ color: 0x3d78b5 });
 const pants = new THREE.MeshLambertMaterial({ color: 0x34465e });
@@ -252,7 +120,8 @@ playerPart(0.3, 0.16, 0.38, boots, 0.2, 0.08, 0.04);
 player.position.set(0, terrainHeight(0, 0), 0);
 scene.add(player);
 
-// Flat grassland is created locally; no imported terrain assets are required.
+// Load the verified 3D map after the player and camera controls exist.
+loadHighlandTrail();
 
 const moveInput = { x: 0, y: 0 };
 const joystick = document.querySelector('.joystick');
