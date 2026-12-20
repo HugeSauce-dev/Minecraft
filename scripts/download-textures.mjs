@@ -83,4 +83,4 @@ for (const asset of assets) {
   }
 }
 
-// No imported terrain, GLB models, or KTX2 decoder assets are required.
+// No imported terrain or GLB model downloads are required.
