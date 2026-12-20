@@ -52,19 +52,6 @@ sun.shadow.camera.bottom = -190;
 sun.shadow.bias = -0.00025;
 scene.add(sun);
 
-// Guaranteed walkable ground beneath the imported rolling-hill terrain.
-// It remains as a safety floor if the GLB has transparent gaps or fails at runtime.
-const fallbackGround = new THREE.Mesh(
-  new THREE.PlaneGeometry(360, 360, 1, 1),
-  new THREE.MeshStandardMaterial({ color: 0x587b3e, roughness: 1, metalness: 0 })
-);
-fallbackGround.name = 'Visible fallback ground';
-fallbackGround.rotation.x = -Math.PI / 2;
-fallbackGround.position.y = -0.15;
-fallbackGround.receiveShadow = true;
-fallbackGround.frustumCulled = false;
-scene.add(fallbackGround);
-
 function seededRandom(seed) {
   let value = seed >>> 0;
   return () => {
@@ -130,21 +117,25 @@ function loadGroundPbr(folder, material, repeatX, repeatY) {
 let importedTerrainMeshes = [];
 const terrainProbe = new THREE.Raycaster();
 let terrainCacheKey = '';
-let terrainCacheHeight = 0.05;
+let terrainCacheHeight = 0;
+let importedTerrainBounds = null;
 function terrainHeight(x, z) {
-  if (!importedTerrainMeshes.length) return 0.05;
+  if (!importedTerrainMeshes.length || !importedTerrainBounds) return 0;
   // Sample at half-metre intervals so the dense terrain mesh is not raycast
   // on every rendered frame while the player stands or walks within a cell.
   const key = `${Math.round(x * 2)}:${Math.round(z * 2)}`;
   if (key === terrainCacheKey) return terrainCacheHeight;
-  terrainProbe.set(new THREE.Vector3(x, 80, z), new THREE.Vector3(0, -1, 0));
-  terrainProbe.far = 100;
+  // Cast from above the actual imported model bounds, not a guessed world height.
+  const originY = importedTerrainBounds.max.y + 10;
+  terrainProbe.set(new THREE.Vector3(x, originY, z), new THREE.Vector3(0, -1, 0));
+  terrainProbe.near = 0;
+  terrainProbe.far = importedTerrainBounds.getSize(new THREE.Vector3()).y + 20;
   const hit = terrainProbe.intersectObjects(importedTerrainMeshes, false)[0];
   if (hit) {
     terrainCacheKey = key;
     terrainCacheHeight = hit.point.y;
   }
-  return hit ? terrainCacheHeight : 0.05;
+  return hit ? terrainCacheHeight : importedTerrainBounds.min.y;
 }
 
 // Decorative grass-blade and stone props are intentionally disabled. The PBR grass ground surface remains.
@@ -337,14 +328,19 @@ async function installRollingHillMap() {
         // Large terrain receives shadows but does not waste time rendering its own shadow map.
         node.castShadow = false;
         node.receiveShadow = true;
-          node.frustumCulled = true;
+        // Avoid mobile frustum false-negatives on the large imported terrain mesh.
+        node.frustumCulled = false;
         node.geometry.computeBoundingSphere();
         const materials = Array.isArray(node.material) ? node.material : [node.material];
         for (const material of materials) {
           if (!material) continue;
           material.visible = true;
-          // Preserve the GLB's authored material settings; only ensure depth writes stay enabled.
+          // The source terrain contains inconsistent face normals; render both sides.
+          material.side = THREE.DoubleSide;
+          material.transparent = false;
+          material.opacity = 1;
           material.depthWrite = true;
+          material.needsUpdate = true;
         }
         importedTerrainMeshes.push(node);
       }
@@ -352,13 +348,18 @@ async function installRollingHillMap() {
     if (!importedTerrainMeshes.length) throw new Error('Rolling hill GLB contains no mesh terrain');
     scene.add(mapRoot);
     mapRoot.updateMatrixWorld(true);
+    importedTerrainBounds = new THREE.Box3().setFromObject(mapRoot);
+    const terrainSize = importedTerrainBounds.getSize(new THREE.Vector3());
+    if (terrainSize.x < 100 || terrainSize.z < 100 || terrainSize.y < 1) {
+      throw new Error(`Unexpected rolling-hill dimensions: ${terrainSize.toArray().join(', ')}`);
+    }
     terrainCacheKey = '';
     player.position.y = terrainHeight(player.position.x, player.position.z);
     target.set(player.position.x, player.position.y + 1.35, player.position.z);
     updateCamera();
     console.info('Installed visible CC0 rolling-hill terrain.', {
       meshCount: importedTerrainMeshes.length,
-      bounds: new THREE.Box3().setFromObject(mapRoot).getSize(new THREE.Vector3()).toArray()
+      bounds: terrainSize.toArray()
     });
   } catch (error) {
     console.error('Could not load the required rolling-hill map.', error);
