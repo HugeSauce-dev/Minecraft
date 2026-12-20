@@ -204,22 +204,42 @@ function createMossPbrMaps() {
 
 function addMossGroundCover(world, terrainGeometry, random) {
   const maps = createMossPbrMaps();
-  const mossSurface = new THREE.Mesh(terrainGeometry, new THREE.MeshStandardMaterial({
+
+  // Use a dedicated copy of the terrain mesh and lift each vertex along its
+  // surface normal. A world-Y offset causes gaps/z-fighting on sloped ground.
+  const mossGeometry = terrainGeometry.clone();
+  const mossPositions = mossGeometry.attributes.position;
+  const mossNormals = mossGeometry.attributes.normal;
+  for (let i = 0; i < mossPositions.count; i++) {
+    mossPositions.setXYZ(
+      i,
+      mossPositions.getX(i) + mossNormals.getX(i) * 0.018,
+      mossPositions.getY(i) + mossNormals.getY(i) * 0.018,
+      mossPositions.getZ(i) + mossNormals.getZ(i) * 0.018
+    );
+  }
+  mossPositions.needsUpdate = true;
+  mossGeometry.computeBoundingBox();
+  mossGeometry.computeBoundingSphere();
+
+  const mossSurface = new THREE.Mesh(mossGeometry, new THREE.MeshStandardMaterial({
     map: maps.color,
     normalMap: maps.normal,
     normalScale: new THREE.Vector2(0.34, 0.34),
     roughnessMap: maps.roughness,
     bumpMap: maps.height,
-    bumpScale: 0.028,
+    bumpScale: 0.018,
     alphaMap: maps.alpha,
-    alphaTest: 0.48,
+    alphaTest: 0.38,
     roughness: 1,
     metalness: 0,
     side: THREE.DoubleSide,
-    depthWrite: true
+    depthWrite: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1
   }));
-  mossSurface.name = 'Grass-matched natural PBR moss ground cover';
-  mossSurface.position.y = 0.024;
+  mossSurface.name = 'Terrain-conforming PBR moss ground cover';
   mossSurface.renderOrder = 1;
   world.add(mossSurface);
 
@@ -254,8 +274,10 @@ function addMossGroundCover(world, terrainGeometry, random) {
     const x = THREE.MathUtils.clamp(colony.x + Math.cos(angle) * radius, -WORLD_PROP_LIMIT, WORLD_PROP_LIMIT);
     const z = THREE.MathUtils.clamp(colony.z + Math.sin(angle) * radius, -WORLD_PROP_LIMIT, WORLD_PROP_LIMIT);
     const scale = 0.13 + random() * 0.28;
-    dummy.position.set(x, plainsHeight(x, z) + 0.025 + scale * 0.045, z);
-    dummy.scale.set(scale * (0.8 + random() * 1.0), scale * (0.12 + random() * 0.12), scale * (0.75 + random() * 1.1));
+    const cushionHeight = scale * (0.12 + random() * 0.12);
+    // Keep the bottom of each cushion just above the terrain instead of buried in it.
+    dummy.position.set(x, plainsHeight(x, z) + cushionHeight + 0.012, z);
+    dummy.scale.set(scale * (0.8 + random() * 1.0), cushionHeight, scale * (0.75 + random() * 1.1));
     dummy.rotation.set((random() - 0.5) * 0.12, random() * Math.PI * 2, (random() - 0.5) * 0.12);
     dummy.updateMatrix();
     cushions.setMatrixAt(i, dummy.matrix);
