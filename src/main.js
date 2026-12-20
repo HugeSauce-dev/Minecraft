@@ -18,7 +18,7 @@ renderer.toneMappingExposure = 1.12;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.domElement.className = 'map-canvas';
-renderer.domElement.setAttribute('aria-label', 'Interactive 350 by 350 meter 3D rolling terrain');
+renderer.domElement.setAttribute('aria-label', 'Interactive 360 by 360 meter 3D rolling terrain');
 app.prepend(renderer.domElement);
 
 // tevy GLBs use Meshopt-compressed geometry and KTX2 textures; both decoders
@@ -559,7 +559,7 @@ async function installRollingHillMap() {
     const mapRoot = await loadModel('/models/rolling-hill.glb');
     // The source terrain is authored with its 36 m relief on the Z axis.
     mapRoot.rotation.x = -Math.PI / 2;
-    mapRoot.scale.setScalar(350 / 360);
+    mapRoot.scale.setScalar(1); // Preserve the complete 360 x 360 m source terrain.
     mapRoot.updateMatrixWorld(true);
     const bounds = new THREE.Box3().setFromObject(mapRoot);
     const center = bounds.getCenter(new THREE.Vector3());
@@ -735,8 +735,10 @@ function animate(time = 0) {
     const moveZ = rightZ * moveInput.x + forwardZ * -moveInput.y;
     const magnitude = Math.hypot(moveX, moveZ) || 1;
     const speed = 5.2 * Math.min(1, moveLength);
-    const nextX = THREE.MathUtils.clamp(player.position.x + (moveX / magnitude) * speed * delta, -175, 175);
-    const nextZ = THREE.MathUtils.clamp(player.position.z + (moveZ / magnitude) * speed * delta, -175, 175);
+    // Invisible perimeter barrier: keep the player's center 10 m inside the 360 m map edge.
+    const boundary = 360 / 2 - 10;
+    const nextX = THREE.MathUtils.clamp(player.position.x + (moveX / magnitude) * speed * delta, -boundary, boundary);
+    const nextZ = THREE.MathUtils.clamp(player.position.z + (moveZ / magnitude) * speed * delta, -boundary, boundary);
     // Resolve each axis separately so the player can slide along tree trunks and rocks.
     if (canOccupyMapPosition(nextX, player.position.z)) player.position.x = nextX;
     if (canOccupyMapPosition(player.position.x, nextZ)) player.position.z = nextZ;
