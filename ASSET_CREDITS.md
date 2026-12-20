@@ -7,3 +7,9 @@ The build downloads the 1K-JPG PBR archives from ambientCG and extracts the base
 
 - Bark 014 by ambientCG — https://ambientcg.com/view?id=Bark014 — CC0 1.0 Universal; photogrammetry-based fir bark.
 - Leaf 001 by ambientCG — https://ambientcg.com/view?id=Leaf001 — CC0 1.0 Universal; PBR leaf surface maps.
+
+
+# 3D grass and stone models
+
+- Wild Grass Clump by tevy — https://tevy.dev/models/grass-clump — CC0 1.0 Universal. The build downloads the LOD1 and LOD2 GLB meshes for efficient mobile instancing.
+- Stylized Trees and Rocks Kit by 3DAssets.dev — https://3dassets.dev/packs/stylized-trees-and-rocks-kit — CC0 1.0 Universal. The build downloads the small, medium, large and mossy boulders, plus the rock pile as separate GLB models.
