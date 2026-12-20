@@ -2,12 +2,16 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import './style.css';
 
+const WORLD_SIZE = 260;
+const WORLD_HALF_SIZE = WORLD_SIZE / 2;
+const WORLD_PROP_LIMIT = WORLD_HALF_SIZE - 10;
+
 const app = document.querySelector('#app');
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xb9d8ed);
-scene.fog = new THREE.Fog(0xb9d8ed, 520, 1050);
+scene.fog = new THREE.Fog(0xb9d8ed, 380, 720);
 
-const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 1200);
+const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 800);
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'low-power' });
 // Cap internal resolution to avoid excessive fill-rate and memory use on phones.
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
@@ -17,7 +21,7 @@ renderer.toneMappingExposure = 1.12;
 renderer.shadowMap.enabled = false;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.domElement.className = 'map-canvas';
-renderer.domElement.setAttribute('aria-label', 'Interactive 360 by 360 meter realistic plains biome');
+renderer.domElement.setAttribute('aria-label', 'Interactive 260 by 260 meter realistic plains biome');
 app.prepend(renderer.domElement);
 
 scene.add(new THREE.HemisphereLight(0xe8f5ff, 0x76634b, 1.65));
@@ -25,10 +29,10 @@ const sun = new THREE.DirectionalLight(0xfff3dc, 2.6);
 sun.position.set(-45, 80, 35);
 sun.castShadow = false;
 sun.shadow.mapSize.set(512, 512);
-sun.shadow.camera.left = -190;
-sun.shadow.camera.right = 190;
-sun.shadow.camera.top = 190;
-sun.shadow.camera.bottom = -190;
+sun.shadow.camera.left = -140;
+sun.shadow.camera.right = 140;
+sun.shadow.camera.top = 140;
+sun.shadow.camera.bottom = -140;
 sun.shadow.bias = -0.00025;
 scene.add(sun);
 
@@ -65,7 +69,7 @@ function terrainHeight(x, z) {
 // must use this surface height rather than the unsampled analytic height, or
 // clumps can float or be buried between terrain vertices.
 function plainsSurfaceHeight(x, z) {
-  const halfSize = 180;
+  const halfSize = WORLD_HALF_SIZE;
   const segments = 160;
   const gx = THREE.MathUtils.clamp((x + halfSize) / (halfSize * 2) * segments, 0, segments);
   const gz = THREE.MathUtils.clamp((z + halfSize) / (halfSize * 2) * segments, 0, segments);
@@ -98,7 +102,7 @@ async function loadPhotorealisticGroundMaps(material) {
   const loaded = await Promise.allSettled(maps.map(async ([kind, url]) => {
     const texture = await loader.loadAsync(url);
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-    texture.repeat.set(144, 144);
+    texture.repeat.set(104, 104);
     texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
     texture.generateMipmaps = true;
     texture.minFilter = THREE.LinearMipmapLinearFilter;
@@ -179,7 +183,7 @@ function createPlainsGroundTexture() {
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(144, 144);
+  texture.repeat.set(104, 104);
   texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   texture.generateMipmaps = true;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
@@ -198,7 +202,7 @@ async function loadPlainsBiome() {
     // Deterministic world RNG shared by grass, trees, and stones.
     const random = seededRandom(20261220);
     const segments = 160;
-    const halfSize = 180;
+    const halfSize = WORLD_HALF_SIZE;
     const positions = [];
     const uvs = [];
     const colors = [];
@@ -295,8 +299,8 @@ async function loadPlainsBiome() {
       throw new Error('Grass model validation failed: expected five scanned clump variations, found ' + grassVariants.length);
     }
     const patchCenters = Array.from({ length: 90 }, () => ({
-      x: (random() - 0.5) * 330,
-      z: (random() - 0.5) * 330
+      x: (random() - 0.5) * (WORLD_SIZE - 20),
+      z: (random() - 0.5) * (WORLD_SIZE - 20)
     }));
     // 5,000 instances per scanned variation = 25,000 visible clumps total.
     // This is substantially denser than the old 4,500-clump scatter while
@@ -314,11 +318,11 @@ async function loadPlainsBiome() {
             const center = patchCenters[Math.floor(random() * patchCenters.length)];
             const radius = Math.sqrt(random()) * (12 + random() * 12);
             const angle = random() * Math.PI * 2;
-            x = THREE.MathUtils.clamp(center.x + Math.cos(angle) * radius, -170, 170);
-            z = THREE.MathUtils.clamp(center.z + Math.sin(angle) * radius, -170, 170);
+            x = THREE.MathUtils.clamp(center.x + Math.cos(angle) * radius, -WORLD_PROP_LIMIT, WORLD_PROP_LIMIT);
+            z = THREE.MathUtils.clamp(center.z + Math.sin(angle) * radius, -WORLD_PROP_LIMIT, WORLD_PROP_LIMIT);
           } else {
-            x = (random() - 0.5) * 340;
-            z = (random() - 0.5) * 340;
+            x = (random() - 0.5) * (WORLD_SIZE - 20);
+            z = (random() - 0.5) * (WORLD_SIZE - 20);
           }
           if (Math.hypot(x, z) >= 14) break;
         }
@@ -358,8 +362,8 @@ async function loadPlainsBiome() {
     for (let i = 0; i < treeCount; i++) {
       let x = 0, z = 0;
       for (let attempt = 0; attempt < 12; attempt++) {
-        x = (random() - 0.5) * 320;
-        z = (random() - 0.5) * 320;
+        x = (random() - 0.5) * (WORLD_SIZE - 20);
+        z = (random() - 0.5) * (WORLD_SIZE - 20);
         if (Math.hypot(x, z) > 26) break;
       }
       const y = plainsHeight(x, z);
@@ -415,8 +419,8 @@ async function loadPlainsBiome() {
     const stoneMaterial = new THREE.MeshStandardMaterial({ color: 0x77796e, roughness: 1, flatShading: true });
     const stones = new THREE.InstancedMesh(stoneGeometry, stoneMaterial, stoneCount);
     for (let i = 0; i < stoneCount; i++) {
-      const x = (random() - 0.5) * 340;
-      const z = (random() - 0.5) * 340;
+      const x = (random() - 0.5) * (WORLD_SIZE - 20);
+      const z = (random() - 0.5) * (WORLD_SIZE - 20);
       const scale = 0.35 + random() * 0.9;
       dummy.position.set(x, plainsHeight(x, z) + 0.18 * scale, z);
       dummy.scale.set(scale * 1.3, scale * 0.75, scale);
@@ -429,7 +433,7 @@ async function loadPlainsBiome() {
 
     scene.add(world);
     terrainBounds = new THREE.Box3().setFromObject(ground);
-    if (terrainBounds.isEmpty() || terrainBounds.getSize(new THREE.Vector3()).x < 350) {
+    if (terrainBounds.isEmpty() || terrainBounds.getSize(new THREE.Vector3()).x < WORLD_SIZE - 0.1) {
       throw new Error('Generated plains terrain failed its size validation');
     }
     mapReady = true;
@@ -637,8 +641,8 @@ function animate(time = 0) {
     const speed = 5.2 * Math.min(1, moveLength);
     // Keep the player 10 m inside the actual imported terrain footprint.
     // The source map is rectangular (32 × 26 m); do not assume a square world.
-    const boundaryX = terrainBounds ? Math.max(0, Math.min(Math.abs(terrainBounds.min.x), Math.abs(terrainBounds.max.x)) - 10) : 170;
-    const boundaryZ = terrainBounds ? Math.max(0, Math.min(Math.abs(terrainBounds.min.z), Math.abs(terrainBounds.max.z)) - 10) : 170;
+    const boundaryX = terrainBounds ? Math.max(0, Math.min(Math.abs(terrainBounds.min.x), Math.abs(terrainBounds.max.x)) - 10) : WORLD_PROP_LIMIT;
+    const boundaryZ = terrainBounds ? Math.max(0, Math.min(Math.abs(terrainBounds.min.z), Math.abs(terrainBounds.max.z)) - 10) : WORLD_PROP_LIMIT;
     const nextX = THREE.MathUtils.clamp(player.position.x + (moveX / magnitude) * speed * delta, -boundaryX, boundaryX);
     const nextZ = THREE.MathUtils.clamp(player.position.z + (moveZ / magnitude) * speed * delta, -boundaryZ, boundaryZ);
     // Resolve each axis separately so the player can slide along tree trunks.
