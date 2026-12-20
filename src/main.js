@@ -252,7 +252,7 @@ async function loadPlainsBiome() {
       target.set(0, player.position.y + 1.35, 0);
       updateCamera();
     }
-    if (status) status.textContent = 'Terrain ready · loading grass and moss…';
+    if (status) status.textContent = 'Terrain ready · loading grass…';
 
     // Give the browser two frames to paint the walkable map before decorative work.
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -358,7 +358,7 @@ async function loadPlainsBiome() {
     player.position.set(safeSpawn.x, spawnY + 0.18, safeSpawn.z);
     player.visible = true;
     target.set(player.position.x, player.position.y + 1.35, player.position.z);
-    if (status) status.textContent = 'Plains biome ready · continuous grass and moss ground cover';
+    if (status) status.textContent = 'Plains biome ready · continuous grass ground cover';
     updateCamera();
   } catch (error) {
     console.error('Plains biome detail generation failed:', error);
