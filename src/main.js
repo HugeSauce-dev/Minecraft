@@ -128,20 +128,23 @@ function smoothNoise(x, z, seed) {
   const bottom = THREE.MathUtils.lerp(c, d, sx);
   return (THREE.MathUtils.lerp(top, bottom, sz) - 0.5) * 2;
 }
+let importedTerrainMeshes = [];
+const terrainProbe = new THREE.Raycaster();
 function terrainHeight(x, z) {
-  // Sculpt a continuous 3D landscape: broad ridges, rolling shoulders,
-  // shallow gullies and small surface variation. Keep the spawn clearing
-  // gently graded so the mobile player never starts on a steep face.
+  if (importedTerrainMeshes.length) {
+    terrainProbe.set(new THREE.Vector3(x, 80, z), new THREE.Vector3(0, -1, 0));
+    terrainProbe.far = 100;
+    const hit = terrainProbe.intersectObjects(importedTerrainMeshes, false)[0];
+    if (hit) return hit.point.y;
+  }
   const broad = smoothNoise(x * 0.014, z * 0.014, 11) * 2.15;
   const hills = smoothNoise(x * 0.038, z * 0.038, 23) * 1.05;
   const shoulders = smoothNoise(x * 0.082, z * 0.082, 37) * 0.42;
   const detail = smoothNoise(x * 0.19, z * 0.19, 51) * 0.13;
   const ridgeNoise = smoothNoise(x * 0.026, z * 0.026, 79);
   const ridges = (1 - Math.abs(ridgeNoise)) * 0.42;
-  const distanceFromSpawn = Math.hypot(x, z);
-  const spawnBlend = THREE.MathUtils.smoothstep(distanceFromSpawn, 5.5, 16);
-  const naturalHeight = 1.45 + broad + hills + shoulders + detail + ridges;
-  return THREE.MathUtils.lerp(1.45, naturalHeight, spawnBlend);
+  const spawnBlend = THREE.MathUtils.smoothstep(Math.hypot(x, z), 5.5, 16);
+  return THREE.MathUtils.lerp(1.45, 1.45 + broad + hills + shoulders + detail + ridges, spawnBlend);
 }
 
 const terrainGeometry = addUv2(new THREE.PlaneGeometry(100, 100, 256, 256));
@@ -209,8 +212,9 @@ function makeTerrainWalls() {
   const walls = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: 0x705039, roughness: 1, side: THREE.DoubleSide }));
   scene.add(walls);
   loadGroundPbr('dirt', walls.material, 36, 3);
+  return walls;
 }
-makeTerrainWalls();
+const terrainWalls = makeTerrainWalls();
 
 // Instanced CC0 grass and rock models. Geometry is shared per source mesh to keep draw calls low.
 const randomMap = seededRandom(0x6d6170);
@@ -539,6 +543,40 @@ playerPart(0.3, 0.16, 0.38, boots, -0.2, 0.08, 0.04);
 playerPart(0.3, 0.16, 0.38, boots, 0.2, 0.08, 0.04);
 player.position.set(0, terrainHeight(0, 0), 0);
 scene.add(player);
+
+async function installRollingHillMap() {
+  try {
+    const mapRoot = await loadModel('/models/rolling-hill.glb');
+    // The source terrain is authored with its 36 m relief on the Z axis.
+    mapRoot.rotation.x = -Math.PI / 2;
+    mapRoot.scale.setScalar(100 / 360);
+    mapRoot.updateMatrixWorld(true);
+    const bounds = new THREE.Box3().setFromObject(mapRoot);
+    const center = bounds.getCenter(new THREE.Vector3());
+    mapRoot.position.x -= center.x;
+    mapRoot.position.z -= center.z;
+    mapRoot.position.y -= bounds.min.y;
+    mapRoot.updateMatrixWorld(true);
+    mapRoot.traverse((node) => {
+      if (node.isMesh && node.geometry) {
+        node.castShadow = true;
+        node.receiveShadow = true;
+        importedTerrainMeshes.push(node);
+      }
+    });
+    if (!importedTerrainMeshes.length) throw new Error('Rolling hill GLB contains no mesh terrain');
+    scene.add(mapRoot);
+    ground.visible = false;
+    terrain.visible = false;
+    terrainWalls.visible = false;
+    player.position.y = terrainHeight(player.position.x, player.position.z);
+    target.y = player.position.y + 1.35;
+    console.info('Installed CC0 rolling-hill plains terrain.');
+  } catch (error) {
+    console.error('Could not install rolling-hill terrain; retaining fallback map.', error);
+  }
+}
+installRollingHillMap();
 
 const moveInput = { x: 0, y: 0 };
 const joystick = document.querySelector('.joystick');
