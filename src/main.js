@@ -528,7 +528,7 @@ function loadVoxelWorld(seed = worldSeed, worldName = activeWorldName) {
           const top = h + 1;
           const green = 0.30 + random() * 0.08;
           const topColor = [green * (0.91 + random() * 0.16), 0.43 + random() * 0.12, 0.19 + random() * 0.06];
-          quad([[x,top,z],[x+1,top,z],[x+1,top,z+1],[x,top,z+1]], topColor);
+          quad([[x,top,z],[x,top,z+1],[x+1,top,z+1],[x+1,top,z]], topColor);
           const sides = [
             { nx:x, nz:z-1, v:[[x,top,z],[x+1,top,z],[x+1,minY,z],[x,minY,z]] },
             { nx:x+1, nz:z, v:[[x+1,top,z],[x+1,top,z+1],[x+1,minY,z+1],[x+1,minY,z]] },
@@ -551,7 +551,7 @@ function loadVoxelWorld(seed = worldSeed, worldName = activeWorldName) {
       geometry.setIndex(idx);
       geometry.computeVertexNormals();
       const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
-        vertexColors: true, roughness: 1, metalness: 0, flatShading: true
+        vertexColors: true, roughness: 1, metalness: 0, flatShading: true, side: THREE.DoubleSide
       }));
       mesh.name = `Voxel terrain chunk ${cx},${cz}`;
       mesh.frustumCulled = true;
@@ -580,6 +580,7 @@ function loadVoxelWorld(seed = worldSeed, worldName = activeWorldName) {
     const stones = new THREE.InstancedMesh(cube, stoneMat, 110);
     const dummy = new THREE.Object3D();
     let leafIndex = 0;
+    let treeIndex = 0;
     for (let i = 0; i < trunkCount; i++) {
       const x = Math.floor((random() - 0.5) * (WORLD_SIZE - 28));
       const z = Math.floor((random() - 0.5) * (WORLD_SIZE - 28));
@@ -587,7 +588,7 @@ function loadVoxelWorld(seed = worldSeed, worldName = activeWorldName) {
       const y = voxelTerrainHeight(x + 0.5, z + 0.5) + 1;
       const height = 3 + Math.floor(random() * 2);
       dummy.position.set(x + 0.5, y + height / 2, z + 0.5);
-      dummy.scale.set(0.85, height, 0.85); dummy.updateMatrix(); trunks.setMatrixAt(i, dummy.matrix);
+      dummy.scale.set(0.85, height, 0.85); dummy.updateMatrix(); trunks.setMatrixAt(treeIndex++, dummy.matrix);
       const crown = [[0,0,0],[1,0,0],[-1,0,0],[0,0,1],[0,0,-1]];
       for (const [ox, oy, oz] of crown) {
         dummy.position.set(x + 0.5 + ox, y + height + oy, z + 0.5 + oz);
@@ -597,6 +598,7 @@ function loadVoxelWorld(seed = worldSeed, worldName = activeWorldName) {
       mapObstacles.push({ x:x + 0.5, z:z + 0.5, radius:0.85 });
     }
     leaves.count = leafIndex;
+    trunks.count = treeIndex;
     trunks.instanceMatrix.needsUpdate = true;
     leaves.instanceMatrix.needsUpdate = true;
     for (let i = 0; i < 110; i++) {
