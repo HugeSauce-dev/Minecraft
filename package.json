@@ -5,10 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
-    "build": "vite build && node scripts/verify-map-assets.mjs",
-    "preview": "vite preview --host 0.0.0.0",
-    "prebuild": "node scripts/download-textures.mjs",
-    "predev": "node scripts/download-textures.mjs"
+    "build": "vite build && node scripts/verify-plains.mjs",
+    "preview": "vite preview --host 0.0.0.0"
   },
   "dependencies": {
     "three": "^0.170.0"
