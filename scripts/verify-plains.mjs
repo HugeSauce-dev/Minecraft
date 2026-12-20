@@ -19,6 +19,9 @@ for (const script of scripts) {
 if (!bundleText.includes('Plains biome') || !bundleText.includes('Walkable Plains Terrain Surface')) {
   throw new Error('Built game bundle does not contain the generated plains terrain implementation');
 }
+if (!bundleText.includes('Procedural PBR moss carpet over dirt') || !bundleText.includes('Instanced raised 3D moss cushions') || !bundleText.includes('normalMap') || !bundleText.includes('roughnessMap')) {
+  throw new Error('Built game bundle is missing the procedural PBR moss ground-cover layer');
+}
 console.log('Verified VoxelCraft Plains game bundle. Terrain is generated locally; no downloaded map files are required.');
 
 
