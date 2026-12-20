@@ -61,6 +61,31 @@ function terrainHeight(x, z) {
   return hits.length && Number.isFinite(hits[0].point.y) ? hits[0].point.y : null;
 }
 
+// Match the exact triangles used by the rendered terrain grid. Grass placement
+// must use this surface height rather than the unsampled analytic height, or
+// clumps can float or be buried between terrain vertices.
+function plainsSurfaceHeight(x, z) {
+  const halfSize = 180;
+  const segments = 160;
+  const gx = THREE.MathUtils.clamp((x + halfSize) / (halfSize * 2) * segments, 0, segments);
+  const gz = THREE.MathUtils.clamp((z + halfSize) / (halfSize * 2) * segments, 0, segments);
+  const ix = Math.min(segments - 1, Math.floor(gx));
+  const iz = Math.min(segments - 1, Math.floor(gz));
+  const fx = gx - ix;
+  const fz = gz - iz;
+  const x0 = -halfSize + ix * (halfSize * 2 / segments);
+  const x1 = x0 + halfSize * 2 / segments;
+  const z0 = -halfSize + iz * (halfSize * 2 / segments);
+  const z1 = z0 + halfSize * 2 / segments;
+  const h00 = plainsHeight(x0, z0);
+  const h10 = plainsHeight(x1, z0);
+  const h01 = plainsHeight(x0, z1);
+  const h11 = plainsHeight(x1, z1);
+  // The terrain indices split each cell along the h10-to-h01 diagonal.
+  if (fx + fz <= 1) return h00 * (1 - fx - fz) + h10 * fx + h01 * fz;
+  return h10 * (1 - fz) + h01 * (1 - fx) + h11 * (fx + fz - 1);
+}
+
 async function loadPhotorealisticGroundMaps(material) {
   // Poly Haven Grass Ground (CC0), 1K maps. Keep the local procedural texture
   // as an immediate/offline fallback while the scanned PBR maps load.
@@ -232,10 +257,23 @@ async function loadPlainsBiome() {
       if (!node.isMesh || !node.geometry || !node.material) return;
       const geometry = node.geometry.clone();
       const bakedTransform = node.matrixWorld.clone();
-      // The source GLB lays its five separate clumps side-by-side; center each
-      // variation at its own origin before instancing it across the terrain.
+      // The source GLB stores its five clumps as translated sibling nodes.
+      // Bake rotation/scale but discard the layout translation so every
+      // variation can be safely instanced from a shared ground-level origin.
       bakedTransform.setPosition(0, 0, 0);
       geometry.applyMatrix4(bakedTransform);
+      geometry.computeBoundingBox();
+      if (!geometry.boundingBox || !Number.isFinite(geometry.boundingBox.min.y)) {
+        throw new Error('Grass model contains invalid vertex bounds');
+      }
+      // Normalize each variant's pivot: centered over its footprint, with its
+      // lowest vertex exactly at y=0. This prevents buried/floating instances.
+      const bounds = geometry.boundingBox;
+      geometry.translate(
+        -(bounds.min.x + bounds.max.x) * 0.5,
+        -bounds.min.y,
+        -(bounds.min.z + bounds.max.z) * 0.5
+      );
       geometry.computeBoundingSphere();
       const sourceMaterial = Array.isArray(node.material) ? node.material[0] : node.material;
       const material = sourceMaterial.clone();
@@ -244,6 +282,7 @@ async function loadPlainsBiome() {
       material.transparent = false;
       material.depthWrite = true;
       material.roughness = 1;
+      material.color.set(0xffffff);
       material.needsUpdate = true;
       grassVariants.push({ geometry, material });
     });
