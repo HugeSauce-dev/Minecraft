@@ -1,4 +1,4 @@
-import { mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdir, writeFile, rm, cp } from 'node:fs/promises';
 import { inflateRawSync } from 'node:zlib';
 import { join } from 'node:path';
 
@@ -147,3 +147,10 @@ for (const asset of modelAssets) {
     console.warn(`Could not download model ${asset.name}: ${error.message}. Runtime fallback remains enabled.`);
   }
 }
+
+// Serve Basis/KTX2 transcoder files with the game instead of depending on a third-party CDN at runtime.
+const basisSource = join(process.cwd(), 'node_modules', 'three', 'examples', 'jsm', 'libs', 'basis');
+const basisDestination = join(process.cwd(), 'public', 'basis');
+await rm(basisDestination, { recursive: true, force: true });
+await cp(basisSource, basisDestination, { recursive: true });
+console.log('Installed local Basis/KTX2 transcoder files.');
