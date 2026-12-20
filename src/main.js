@@ -461,10 +461,9 @@ addGrassModels();
 
 // Scatter several distinct CC0 boulder and rock-pile meshes. Their ground-level pivots keep them seated.
 const rockAssets = [
-  // Photo-textured weathered stone for individual scattered rocks.
-  { url: '/models/weathered-rock.glb', count: 34, min: 0.72, max: 1.12, targetSize: 0.82 },
-  // A hand-built cluster of ten sandstone boulders for larger natural formations.
-  { url: '/models/desert-boulder-set.glb', count: 7, min: 0.78, max: 1.08, targetSize: 1.8 }
+  // Reuse the photo-textured CC0 weathered stone for a denser, varied scatter.
+  // This avoids third-party bulk-download endpoints and keeps every model source reliable.
+  { url: '/models/weathered-rock.glb', count: 52, min: 0.62, max: 1.28, targetSize: 0.82 }
 ];
 function addProceduralRockFallback(placements) {
   if (!placements.length) return;
