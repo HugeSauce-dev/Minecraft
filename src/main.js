@@ -421,6 +421,8 @@ stones.castShadow = true;
 stones.receiveShadow = true;
 scene.add(stones);
 
+const dummy = new THREE.Object3D();
+
 // Realistic woodland trees: tapered trunks, branching limbs, and clustered foliage.
 const treeCount = 34;
 const trunkMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 });
