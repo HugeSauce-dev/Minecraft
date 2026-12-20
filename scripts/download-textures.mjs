@@ -3,8 +3,8 @@ import { inflateRawSync } from 'node:zlib';
 import { join } from 'node:path';
 
 const assets = [
-  { id: 'Grass004', folder: 'grass' },
-  { id: 'Ground106', folder: 'dirt' },
+  { id: 'Grass006', folder: 'grass' },
+  { id: 'Ground103', folder: 'dirt' },
   { id: 'Bark014', folder: 'bark' },
   { id: 'Leaf001', folder: 'leaves' }
 ];
