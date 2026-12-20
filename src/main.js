@@ -154,14 +154,10 @@ for (let i = 0; i < positions.count; i++) {
   const height = terrainHeight(x, z);
   positions.setY(i, height);
   const elevationTint = THREE.MathUtils.clamp((height - 1.45) * 0.035, -0.12, 0.12);
-  const slopeProbe = 0.35;
-  const slopeX = (terrainHeight(x + slopeProbe, z) - terrainHeight(x - slopeProbe, z)) / (2 * slopeProbe);
-  const slopeZ = (terrainHeight(x, z + slopeProbe) - terrainHeight(x, z - slopeProbe)) / (2 * slopeProbe);
-  const slopeShade = THREE.MathUtils.clamp(Math.hypot(slopeX, slopeZ) * 0.075, 0, 0.13);
   terrainColors.push(
-    THREE.MathUtils.clamp(0.96 + elevationTint - slopeShade, 0.72, 1),
-    THREE.MathUtils.clamp(0.98 + elevationTint * 0.65 - slopeShade * 0.65, 0.72, 1),
-    THREE.MathUtils.clamp(0.91 + elevationTint * 0.35 - slopeShade * 0.35, 0.72, 1)
+    THREE.MathUtils.clamp(0.96 + elevationTint, 0.78, 1),
+    THREE.MathUtils.clamp(0.98 + elevationTint * 0.65, 0.78, 1),
+    THREE.MathUtils.clamp(0.91 + elevationTint * 0.35, 0.78, 1)
   );
 }
 positions.needsUpdate = true;
