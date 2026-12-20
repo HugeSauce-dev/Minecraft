@@ -47,7 +47,10 @@ const sourceText = await readFile(sourcePath, 'utf8');
 if (!sourceText.includes('function plainsSurfaceHeight') ||
     !sourceText.includes('const y = plainsSurfaceHeight(x, z)') ||
     !sourceText.includes('geometry.translate(') ||
-    !sourceText.includes('geometry.computeBoundingBox()')) {
+    !sourceText.includes('geometry.computeBoundingBox()') ||
+    !sourceText.includes('Mobile optimized curved 3D grass ground cover') ||
+    !sourceText.includes('bladeGeometry.setAttribute(\'color\'') ||
+    !sourceText.includes('const tuftCount = 9000')) {
   throw new Error('Grass placement/pivot compatibility fix is missing from the source');
 }
 console.log('Verified scanned grass GLB: five mesh variants, standard glTF 2.0, alpha-mask material, normalized pivots, terrain-matched placement.');
