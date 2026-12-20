@@ -298,20 +298,40 @@ async function installRollingHillMap() {
     mapRoot.position.z -= center.z;
     mapRoot.position.y -= bounds.min.y;
     mapRoot.updateMatrixWorld(true);
+    mapRoot.visible = true;
     mapRoot.traverse((node) => {
+      node.visible = true;
       if (node.isMesh && node.geometry) {
         node.castShadow = true;
         node.receiveShadow = true;
+        node.frustumCulled = false;
+        node.geometry.computeBoundingSphere();
+        const materials = Array.isArray(node.material) ? node.material : [node.material];
+        for (const material of materials) {
+          if (!material) continue;
+          material.visible = true;
+          material.side = THREE.DoubleSide;
+          material.transparent = false;
+          material.opacity = 1;
+          material.depthWrite = true;
+          material.needsUpdate = true;
+        }
         importedTerrainMeshes.push(node);
       }
     });
     if (!importedTerrainMeshes.length) throw new Error('Rolling hill GLB contains no mesh terrain');
     scene.add(mapRoot);
+    mapRoot.updateMatrixWorld(true);
+    terrainCacheKey = '';
     player.position.y = terrainHeight(player.position.x, player.position.z);
-    target.y = player.position.y + 1.35;
-    console.info('Installed CC0 rolling-hill plains terrain.');
+    target.set(player.position.x, player.position.y + 1.35, player.position.z);
+    updateCamera();
+    console.info('Installed visible CC0 rolling-hill terrain.', {
+      meshCount: importedTerrainMeshes.length,
+      bounds: new THREE.Box3().setFromObject(mapRoot).getSize(new THREE.Vector3()).toArray()
+    });
   } catch (error) {
-    console.error('Could not install rolling-hill terrain; retaining fallback map.', error);
+    console.error('Could not load the required rolling-hill map.', error);
   }
 }
 installRollingHillMap();
