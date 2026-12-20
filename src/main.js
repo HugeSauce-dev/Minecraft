@@ -74,8 +74,8 @@ function seededRandom(seed) {
 }
 
 function createPlainsGroundTexture() {
-  // Continuous natural grass turf base: no exposed brown dirt between 3D blades.
-  const size = 1024;
+  // Mobile-sized continuous natural grass turf; no exposed brown dirt between 3D blades.
+  const size = 512;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -84,7 +84,7 @@ function createPlainsGroundTexture() {
   ctx.fillRect(0, 0, size, size);
   const grassTones = ['#607b45', '#49643a', '#71864c', '#3f5b35', '#829052', '#566f3d', '#687d43'];
   // Overlapping fine flecks create a continuous turf surface rather than soil patches.
-  for (let i = 0; i < 26000; i++) {
+  for (let i = 0; i < 6500; i++) {
     const x = random() * size, y = random() * size;
     const radius = 1 + random() * 11;
     ctx.globalAlpha = 0.12 + random() * 0.30;
@@ -93,7 +93,7 @@ function createPlainsGroundTexture() {
     ctx.ellipse(x, y, radius * (0.35 + random() * 0.8), radius * (0.12 + random() * 0.35), random() * Math.PI, 0, Math.PI * 2);
     ctx.fill();
   }
-  for (let i = 0; i < 90000; i++) {
+  for (let i = 0; i < 22500; i++) {
     const x = random() * size, y = random() * size;
     ctx.globalAlpha = 0.10 + random() * 0.22;
     ctx.fillStyle = random() < 0.55 ? '#a0a36a' : '#293f2b';
@@ -104,7 +104,7 @@ function createPlainsGroundTexture() {
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(104, 104);
+  texture.repeat.set(52, 52);
   texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   texture.generateMipmaps = true;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
@@ -113,7 +113,7 @@ function createPlainsGroundTexture() {
 
 function createMossPbrMaps() {
   // Multi-scale, tileable noise produces irregular colonies rather than a repeating green carpet.
-  const size = 512;
+  const size = 256;
   const canvases = Array.from({ length: 5 }, () => {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = size;
@@ -391,15 +391,13 @@ async function loadPlainsBiome() {
       side: THREE.DoubleSide
     });
     const ground = new THREE.Mesh(terrainGeometry, terrainMaterial);
-    addMossGroundCover(world, terrainGeometry, random);
-    addGrassGroundCover(world, random);
     ground.name = 'Walkable Plains Terrain Surface';
     ground.receiveShadow = true;
     world.add(ground);
     terrainMeshes.push(ground);
 
-    // Publish the walkable terrain before waiting for optional remote GLB assets.
-    // This lets the renderer show the world immediately, even on slow mobile links.
+    // Publish the walkable terrain before generating expensive decorative layers.
+    // Mobile users see the map first instead of waiting for every texture and instance.
     scene.add(world);
     terrainBounds = new THREE.Box3().setFromObject(ground);
     if (terrainBounds.isEmpty() || terrainBounds.getSize(new THREE.Vector3()).x < WORLD_SIZE - 0.1 || terrainBounds.getSize(new THREE.Vector3()).z < WORLD_SIZE - 0.1) {
@@ -413,6 +411,12 @@ async function loadPlainsBiome() {
       target.set(0, player.position.y + 1.35, 0);
       updateCamera();
     }
+    if (status) status.textContent = 'Terrain ready · loading grass and moss…';
+
+    // Give the browser two frames to paint the walkable map before decorative work.
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    addMossGroundCover(world, terrainGeometry, random);
+    addGrassGroundCover(world, random);
 
     // Layered deciduous trees: tapered trunks, visible branches and irregular foliage clusters.
     const treeCount = 42;
