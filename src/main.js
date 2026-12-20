@@ -368,28 +368,96 @@ async function loadPlainsBiome() {
   }
 }
 
-// Original generated biome: no external map download, license dependency, or remote asset URL.
-// Simple, readable block-style explorer.
+// Detailed, mobile-friendly realistic adventurer character built from smooth articulated meshes.
 player = new THREE.Group();
-const skin = new THREE.MeshLambertMaterial({ color: 0xd6a477 });
-const shirt = new THREE.MeshLambertMaterial({ color: 0x3d78b5 });
-const pants = new THREE.MeshLambertMaterial({ color: 0x34465e });
-const boots = new THREE.MeshLambertMaterial({ color: 0x493a2e });
-function playerPart(w, h, d, material, x, y, z) {
-  const part = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
-  part.position.set(x, y, z);
-  player.add(part);
-  return part;
+player.name = 'Realistic playable adventurer';
+
+const mat = (color, roughness = 0.88, metalness = 0) =>
+  new THREE.MeshStandardMaterial({ color, roughness, metalness });
+const skinMat = mat(0xc99570);
+const skinShadeMat = mat(0xb77f5d);
+const hairMat = mat(0x30251f);
+const jacketMat = mat(0x465b48);
+const jacketLightMat = mat(0x60745b);
+const shirtMat = mat(0xaaa58e);
+const pantsMat = mat(0x343d43);
+const bootMat = mat(0x292b2a);
+const soleMat = mat(0x171a1a);
+const gearMat = mat(0x343d36);
+const strapMat = mat(0x252d28);
+const eyeMat = mat(0x29231f, 0.5);
+const detailMat = mat(0x9b8a65, 0.55, 0.35);
+
+function bodyMesh(geometry, material, parent, x, y, z, sx=1, sy=1, sz=1) {
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.set(x,y,z);
+  mesh.scale.set(sx,sy,sz);
+  mesh.castShadow = false;
+  mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
 }
-playerPart(0.72, 0.85, 0.38, shirt, 0, 1.15, 0);
-playerPart(0.48, 0.48, 0.44, skin, 0, 1.86, 0);
-playerPart(0.22, 0.72, 0.25, skin, -0.49, 1.18, 0);
-playerPart(0.22, 0.72, 0.25, skin, 0.49, 1.18, 0);
-playerPart(0.28, 0.78, 0.3, pants, -0.2, 0.38, 0);
-playerPart(0.28, 0.78, 0.3, pants, 0.2, 0.38, 0);
-playerPart(0.3, 0.16, 0.38, boots, -0.2, 0.08, 0.04);
-playerPart(0.3, 0.16, 0.38, boots, 0.2, 0.08, 0.04);
-player.position.set(0, 0, 0);
+const torso = bodyMesh(new THREE.CapsuleGeometry(0.285,0.55,5,10), jacketMat, player, 0,1.17,0,1,1,0.72);
+bodyMesh(new THREE.SphereGeometry(0.285,12,10), jacketLightMat, player,0,1.27,-0.015,1,0.42,0.73);
+bodyMesh(new THREE.CapsuleGeometry(0.105,0.23,4,8),shirtMat,player,0,1.48,0.005,1,1,0.9);
+
+// Neck and detailed head.
+bodyMesh(new THREE.CylinderGeometry(0.085,0.095,0.16,10),skinMat,player,0,1.58,0);
+const head = new THREE.Group();
+head.position.set(0,1.79,0.015);
+player.add(head);
+bodyMesh(new THREE.SphereGeometry(0.205,16,14),skinMat,head,0,0,0,0.88,1.12,0.88);
+bodyMesh(new THREE.SphereGeometry(0.19,14,9,0,Math.PI*2,0,Math.PI*0.53),hairMat,head,0,0.095,-0.012,1,0.78,1.02);
+bodyMesh(new THREE.BoxGeometry(0.30,0.075,0.10),hairMat,head,0,0.105,0.13);
+bodyMesh(new THREE.SphereGeometry(0.035,8,7),skinShadeMat,head,-0.19,-0.035,0.005,0.6,1,0.8);
+bodyMesh(new THREE.SphereGeometry(0.035,8,7),skinShadeMat,head,0.19,-0.035,0.005,0.6,1,0.8);
+// Eyes, brows, nose and mouth are placed on the forward (+Z) face.
+for (const x of [-0.073,0.073]) {
+  bodyMesh(new THREE.SphereGeometry(0.018,8,6),eyeMat,head,x,0.018,0.177,1,1,0.55);
+  bodyMesh(new THREE.BoxGeometry(0.045,0.012,0.012),hairMat,head,x,0.052,0.175);
+}
+bodyMesh(new THREE.ConeGeometry(0.025,0.07,7),skinMat,head,0,-0.025,0.19,0.75,1,0.7);
+bodyMesh(new THREE.BoxGeometry(0.07,0.012,0.012),skinShadeMat,head,0,-0.09,0.177);
+
+// Backpack and practical outdoor gear.
+bodyMesh(new THREE.BoxGeometry(0.36,0.48,0.17),gearMat,player,0,1.22,-0.245);
+bodyMesh(new THREE.BoxGeometry(0.28,0.18,0.06),jacketLightMat,player,0,1.04,-0.345);
+for (const x of [-0.205,0.205]) {
+  bodyMesh(new THREE.CapsuleGeometry(0.035,0.45,3,6),strapMat,player,x*0.78,1.22,0.19,1,1,0.7);
+}
+bodyMesh(new THREE.BoxGeometry(0.12,0.10,0.035),detailMat,player,0,1.32,0.222);
+
+// Articulated arms and legs. Their pivot groups are animated while walking.
+const limbGeometry = new THREE.CapsuleGeometry(0.095,0.40,4,8);
+const forearmGeometry = new THREE.CapsuleGeometry(0.078,0.34,4,8);
+const upperLegGeometry = new THREE.CapsuleGeometry(0.125,0.43,4,8);
+const lowerLegGeometry = new THREE.CapsuleGeometry(0.092,0.39,4,8);
+const armPivots = [];
+const legPivots = [];
+for (const side of [-1,1]) {
+  const arm = new THREE.Group();
+  arm.position.set(side*0.315,1.42,0.015);
+  player.add(arm);
+  bodyMesh(new THREE.SphereGeometry(0.125,10,8),jacketMat,arm,0,-0.06,0,0.92,1,0.9);
+  bodyMesh(limbGeometry,jacketMat,arm,0,-0.27,0,1,1,0.88);
+  bodyMesh(forearmGeometry,jacketLightMat,arm,0,-0.66,0.005,1,1,0.9);
+  bodyMesh(new THREE.SphereGeometry(0.085,10,8),skinMat,arm,0,-0.91,0.025,0.88,1,0.72);
+  // Cuff and a small utility patch.
+  bodyMesh(new THREE.CylinderGeometry(0.081,0.081,0.075,8),gearMat,arm,0,-0.76,0);
+  bodyMesh(new THREE.BoxGeometry(0.07,0.09,0.018),detailMat,arm,side*-0.045,-0.22,0.087);
+  armPivots.push(arm);
+
+  const leg = new THREE.Group();
+  leg.position.set(side*0.155,0.79,0);
+  player.add(leg);
+  bodyMesh(upperLegGeometry,pantsMat,leg,0,-0.25,0,1,1,0.95);
+  bodyMesh(lowerLegGeometry,pantsMat,leg,0,-0.66,0.015,1,1,0.95);
+  bodyMesh(new THREE.CylinderGeometry(0.103,0.105,0.075,8),gearMat,leg,0,-0.52,0.015);
+  bodyMesh(new THREE.BoxGeometry(0.205,0.15,0.34),bootMat,leg,0,-0.96,0.055);
+  bodyMesh(new THREE.BoxGeometry(0.21,0.035,0.35),soleMat,leg,0,-1.035,0.055);
+  legPivots.push(leg);
+}
+player.position.set(0,0,0);
 player.visible = false;
 scene.add(player);
 
@@ -534,6 +602,17 @@ function animate(time = 0) {
   const delta = Math.min((time - previousFrame) / 1000 || 0, 0.05);
   previousFrame = time;
   const moveLength = mapReady ? Math.hypot(moveInput.x, moveInput.y) : 0;
+  const walkCycle = time * 0.0095;
+  const walkAmount = moveLength > 0.08 ? Math.min(1, moveLength) : 0;
+  legPivots.forEach((limb, index) => {
+    limb.rotation.x = Math.sin(walkCycle + index * Math.PI) * 0.62 * walkAmount;
+  });
+  armPivots.forEach((limb, index) => {
+    limb.rotation.x = -Math.sin(walkCycle + index * Math.PI) * 0.42 * walkAmount;
+    limb.rotation.z = (index === 0 ? -1 : 1) * 0.035;
+  });
+  torso.position.y = 1.17 + (walkAmount ? Math.abs(Math.sin(walkCycle * 2)) * 0.018 : 0);
+
   if (moveLength > 0.08) {
     const forwardX = -Math.sin(yaw);
     const forwardZ = -Math.cos(yaw);
