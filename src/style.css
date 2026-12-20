@@ -133,3 +133,9 @@ body {
 .view-toggle:active { transform: scale(0.97); }
 .map-crosshair { opacity: 0; }
 .map-crosshair.is-visible { opacity: 1; }
+
+.map-status {
+  color: #d8e7c7;
+  font-size: 10px;
+  font-weight: 700;
+}
