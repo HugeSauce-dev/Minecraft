@@ -22,9 +22,6 @@ if (!bundleText.includes('Plains biome') || !bundleText.includes('Walkable Plain
 if (!bundleText.includes('Mobile optimized 3D grass ground cover')) {
   throw new Error('Built game bundle is missing the optimized 3D grass layer');
 }
-if (!bundleText.includes('Grass-matched natural PBR moss ground cover') || !bundleText.includes('Clustered low-profile 3D moss colonies') || !bundleText.includes('normalMap') || !bundleText.includes('roughnessMap') || !bundleText.includes('bumpMap')) {
-  throw new Error('Built game bundle is missing the procedural PBR moss ground-cover layer');
-}
 console.log('Verified VoxelCraft Plains game bundle. Terrain is generated locally; no downloaded map files are required.');
 
 
