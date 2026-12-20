@@ -7,9 +7,9 @@ import './style.css';
 const app = document.querySelector('#app');
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xb9d8ed);
-scene.fog = new THREE.Fog(0xb9d8ed, 95, 190);
+scene.fog = new THREE.Fog(0xb9d8ed, 330, 650);
 
-const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 260);
+const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 700);
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'low-power' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.65));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -18,7 +18,7 @@ renderer.toneMappingExposure = 1.12;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.domElement.className = 'map-canvas';
-renderer.domElement.setAttribute('aria-label', 'Interactive 100 by 100 meter 3D rolling terrain');
+renderer.domElement.setAttribute('aria-label', 'Interactive 350 by 350 meter 3D rolling terrain');
 app.prepend(renderer.domElement);
 
 // tevy GLBs use Meshopt-compressed geometry and KTX2 textures; both decoders
@@ -33,10 +33,10 @@ const sun = new THREE.DirectionalLight(0xfff3dc, 2.6);
 sun.position.set(-45, 80, 35);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
-sun.shadow.camera.left = -65;
-sun.shadow.camera.right = 65;
-sun.shadow.camera.top = 65;
-sun.shadow.camera.bottom = -65;
+sun.shadow.camera.left = -190;
+sun.shadow.camera.right = 190;
+sun.shadow.camera.top = 190;
+sun.shadow.camera.bottom = -190;
 sun.shadow.bias = -0.00025;
 scene.add(sun);
 
@@ -100,7 +100,7 @@ function loadGroundPbr(folder, material, repeatX, repeatY) {
 
 const groundBaseY = -3.2;
 const ground = new THREE.Mesh(
-  addUv2(new THREE.BoxGeometry(100, 6.4, 100)),
+  addUv2(new THREE.BoxGeometry(350, 6.4, 350)),
   new THREE.MeshStandardMaterial({ color: 0x705039, roughness: 1 })
 );
 ground.position.y = groundBaseY - 3.2;
@@ -157,7 +157,7 @@ function terrainHeight(x, z) {
   return THREE.MathUtils.lerp(1.45, 1.45 + broad + hills + shoulders + detail + ridges, spawnBlend);
 }
 
-const terrainGeometry = addUv2(new THREE.PlaneGeometry(100, 100, 256, 256));
+const terrainGeometry = addUv2(new THREE.PlaneGeometry(350, 350, 512, 512));
 terrainGeometry.rotateX(-Math.PI / 2);
 const positions = terrainGeometry.attributes.position;
 const terrainColors = [];
@@ -192,12 +192,12 @@ function makeTerrainWalls() {
   const indices = [];
   const steps = 160;
   const edgePoints = [];
-  for (let i = 0; i <= steps; i++) edgePoints.push(-50 + (100 * i) / steps);
+  for (let i = 0; i <= steps; i++) edgePoints.push(-175 + (350 * i) / steps);
   const edges = [
-    edgePoints.map(v => [v, -50, 1, 0]),
-    edgePoints.map(v => [50, v, 0, 1]),
-    edgePoints.slice().reverse().map(v => [v, 50, -1, 0]),
-    edgePoints.slice().reverse().map(v => [-50, v, 0, -1])
+    edgePoints.map(v => [v, -175, 1, 0]),
+    edgePoints.map(v => [175, v, 0, 1]),
+    edgePoints.slice().reverse().map(v => [v, 175, -1, 0]),
+    edgePoints.slice().reverse().map(v => [-175, v, 0, -1])
   ];
   for (const edge of edges) {
     for (let i = 0; i < edge.length; i++) {
@@ -309,7 +309,7 @@ async function loadModel(url) {
 function makeGrassPlacements(count, scaleMin, scaleMax) {
   const placements = [];
   for (let i = 0; i < count; i++) {
-    const x = randomMap() * 94 - 47;
+    const x = randomMap() * 329 - 164.5;
     const z = randomMap() * 94 - 47;
     if (Math.hypot(x, z) < 3.8) continue;
     const scale = scaleMin + randomMap() * (scaleMax - scaleMin);
@@ -369,7 +369,7 @@ async function addRockModels() {
   const tasks = rockAssets.map(async (asset) => {
     const placements = [];
     for (let i = 0; i < asset.count; i++) {
-      const x = randomMap() * 92 - 46, z = randomMap() * 92 - 46;
+      const x = randomMap() * 322 - 161, z = randomMap() * 92 - 46;
       if (Math.hypot(x, z) < 5) continue;
       const scale = asset.min + randomMap() * (asset.max - asset.min);
       placements.push({ x, y: terrainHeight(x, z), z, scale, yaw: randomMap() * Math.PI * 2 });
@@ -429,7 +429,7 @@ let foliageCount = 0;
 let treesPlaced = 0;
 
 for (let i = 0; i < treeCount; i++) {
-  const x = randomMap() * 88 - 44;
+  const x = randomMap() * 308 - 154;
   const z = randomMap() * 88 - 44;
   if (Math.hypot(x, z) < 12) continue;
   const base = terrainHeight(x, z);
@@ -515,7 +515,7 @@ const flowers = new THREE.InstancedMesh(
 );
 let flowerCount = 0;
 for (let i = 0; i < 140; i++) {
-  const x = randomMap() * 90 - 45;
+  const x = randomMap() * 315 - 157.5;
   const z = randomMap() * 90 - 45;
   if (Math.hypot(x, z) < 5) continue;
   dummy.position.set(x, terrainHeight(x, z) + 0.1, z);
@@ -559,7 +559,7 @@ async function installRollingHillMap() {
     const mapRoot = await loadModel('/models/rolling-hill.glb');
     // The source terrain is authored with its 36 m relief on the Z axis.
     mapRoot.rotation.x = -Math.PI / 2;
-    mapRoot.scale.setScalar(100 / 360);
+    mapRoot.scale.setScalar(350 / 360);
     mapRoot.updateMatrixWorld(true);
     const bounds = new THREE.Box3().setFromObject(mapRoot);
     const center = bounds.getCenter(new THREE.Vector3());
@@ -692,7 +692,7 @@ renderer.domElement.addEventListener('pointermove', (event) => {
   if (pointers.size >= 2) {
     const pts = [...pointers.values()];
     const pinch = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-    if (lastPinch > 0) distance = THREE.MathUtils.clamp(distance * (lastPinch / pinch), 6, 22);
+    if (lastPinch > 0) distance = THREE.MathUtils.clamp(distance * (lastPinch / pinch), 6, 70);
     lastPinch = pinch;
   } else {
     const dx = event.clientX - previous.x;
@@ -735,8 +735,8 @@ function animate(time = 0) {
     const moveZ = rightZ * moveInput.x + forwardZ * -moveInput.y;
     const magnitude = Math.hypot(moveX, moveZ) || 1;
     const speed = 5.2 * Math.min(1, moveLength);
-    const nextX = THREE.MathUtils.clamp(player.position.x + (moveX / magnitude) * speed * delta, -48, 48);
-    const nextZ = THREE.MathUtils.clamp(player.position.z + (moveZ / magnitude) * speed * delta, -48, 48);
+    const nextX = THREE.MathUtils.clamp(player.position.x + (moveX / magnitude) * speed * delta, -173.5, 173.5);
+    const nextZ = THREE.MathUtils.clamp(player.position.z + (moveZ / magnitude) * speed * delta, -173.5, 173.5);
     // Resolve each axis separately so the player can slide along tree trunks and rocks.
     if (canOccupyMapPosition(nextX, player.position.z)) player.position.x = nextX;
     if (canOccupyMapPosition(player.position.x, nextZ)) player.position.z = nextZ;
