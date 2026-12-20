@@ -18,7 +18,7 @@ renderer.toneMappingExposure = 1.12;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.domElement.className = 'map-canvas';
-renderer.domElement.setAttribute('aria-label', 'Interactive 100 by 100 meter grassland map');
+renderer.domElement.setAttribute('aria-label', 'Interactive 100 by 100 meter 3D rolling terrain');
 app.prepend(renderer.domElement);
 
 // tevy GLBs use Meshopt-compressed geometry and KTX2 textures; both decoders
@@ -94,7 +94,7 @@ function loadGroundPbr(folder, material, repeatX, repeatY) {
     }
     material.needsUpdate = true;
   }).catch((error) => {
-    console.warn(`Could not load ${folder} PBR textures; using procedural fallback.`, error);
+    console.warn(`Could not load ${folder} PBR textures; using the terrain's base material.`, error);
   });
 }
 
@@ -129,11 +129,19 @@ function smoothNoise(x, z, seed) {
   return (THREE.MathUtils.lerp(top, bottom, sz) - 0.5) * 2;
 }
 function terrainHeight(x, z) {
-  const broad = smoothNoise(x * 0.018, z * 0.018, 11) * 0.95;
-  const hills = smoothNoise(x * 0.047, z * 0.047, 23) * 0.32;
-  const undulation = smoothNoise(x * 0.12, z * 0.12, 37) * 0.105;
-  const fine = smoothNoise(x * 0.28, z * 0.28, 51) * 0.025;
-  return 1.45 + broad + hills + undulation + fine;
+  // Sculpt a continuous 3D landscape: broad ridges, rolling shoulders,
+  // shallow gullies and small surface variation. Keep the spawn clearing
+  // gently graded so the mobile player never starts on a steep face.
+  const broad = smoothNoise(x * 0.014, z * 0.014, 11) * 2.15;
+  const hills = smoothNoise(x * 0.038, z * 0.038, 23) * 1.05;
+  const shoulders = smoothNoise(x * 0.082, z * 0.082, 37) * 0.42;
+  const detail = smoothNoise(x * 0.19, z * 0.19, 51) * 0.13;
+  const ridgeNoise = smoothNoise(x * 0.026, z * 0.026, 79);
+  const ridges = (1 - Math.abs(ridgeNoise)) * 0.42;
+  const distanceFromSpawn = Math.hypot(x, z);
+  const spawnBlend = THREE.MathUtils.smoothstep(distanceFromSpawn, 5.5, 16);
+  const naturalHeight = 1.45 + broad + hills + shoulders + detail + ridges;
+  return THREE.MathUtils.lerp(1.45, naturalHeight, spawnBlend);
 }
 
 const terrainGeometry = addUv2(new THREE.PlaneGeometry(100, 100, 256, 256));
@@ -145,8 +153,16 @@ for (let i = 0; i < positions.count; i++) {
   const z = positions.getZ(i);
   const height = terrainHeight(x, z);
   positions.setY(i, height);
-  const elevationTint = THREE.MathUtils.clamp((height - 1.2) * 0.055, -0.055, 0.07);
-  terrainColors.push(0.96 + elevationTint, 0.98 + elevationTint * 0.65, 0.91 + elevationTint * 0.35);
+  const elevationTint = THREE.MathUtils.clamp((height - 1.45) * 0.035, -0.12, 0.12);
+  const slopeProbe = 0.35;
+  const slopeX = (terrainHeight(x + slopeProbe, z) - terrainHeight(x - slopeProbe, z)) / (2 * slopeProbe);
+  const slopeZ = (terrainHeight(x, z + slopeProbe) - terrainHeight(x, z - slopeProbe)) / (2 * slopeProbe);
+  const slopeShade = THREE.MathUtils.clamp(Math.hypot(slopeX, slopeZ) * 0.075, 0, 0.13);
+  terrainColors.push(
+    THREE.MathUtils.clamp(0.96 + elevationTint - slopeShade, 0.72, 1),
+    THREE.MathUtils.clamp(0.98 + elevationTint * 0.65 - slopeShade * 0.65, 0.72, 1),
+    THREE.MathUtils.clamp(0.91 + elevationTint * 0.35 - slopeShade * 0.35, 0.72, 1)
+  );
 }
 positions.needsUpdate = true;
 terrainGeometry.setAttribute('color', new THREE.Float32BufferAttribute(terrainColors, 3));
