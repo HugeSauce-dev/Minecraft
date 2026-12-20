@@ -82,3 +82,57 @@ for (const asset of assets) {
     console.warn(`Could not download ${asset.id}: ${error.message}. Continuing with built-in procedural textures.`);
   }
 }
+
+const modelAssets = [
+  {
+    "name": "wild-grass-lod1.glb",
+    "url": "https://tevy.dev/models/grass-clump/v1/lod1.glb"
+  },
+  {
+    "name": "wild-grass-lod2.glb",
+    "url": "https://tevy.dev/models/grass-clump/v1/lod2.glb"
+  },
+  {
+    "name": "boulder-small.glb",
+    "url": "https://cdn.3dassets.dev/assets/38755/v1/model.glb"
+  },
+  {
+    "name": "boulder-medium.glb",
+    "url": "https://cdn.3dassets.dev/assets/38756/v1/model.glb"
+  },
+  {
+    "name": "boulder-large.glb",
+    "url": "https://cdn.3dassets.dev/assets/38757/v1/model.glb"
+  },
+  {
+    "name": "mossy-boulder.glb",
+    "url": "https://cdn.3dassets.dev/assets/38758/v1/model.glb"
+  },
+  {
+    "name": "rock-pile.glb",
+    "url": "https://cdn.3dassets.dev/assets/38761/v1/model.glb"
+  }
+];
+const modelRoot = join(process.cwd(), 'public', 'models');
+await mkdir(modelRoot, { recursive: true });
+for (const asset of modelAssets) {
+  const destination = join(modelRoot, asset.name);
+  const staging = join(modelRoot, `${asset.name}.staging`);
+  try {
+    const response = await fetch(asset.url, {
+      redirect: 'follow',
+      headers: { 'user-agent': 'VoxelCraft asset builder/1.0' },
+      signal: AbortSignal.timeout(25000)
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (bytes.length < 100 || bytes.toString('ascii', 0, 4) !== 'glTF') throw new Error('Response is not a valid GLB file');
+    await writeFile(staging, bytes);
+    await rm(destination, { force: true });
+    await import('node:fs/promises').then(({ rename }) => rename(staging, destination));
+    console.log(`Installed model ${asset.name} (${bytes.length} bytes)`);
+  } catch (error) {
+    await rm(staging, { force: true });
+    console.warn(`Could not download model ${asset.name}: ${error.message}. Runtime fallback remains enabled.`);
+  }
+}
