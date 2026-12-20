@@ -196,9 +196,10 @@ function addCornerMountains(world) {
     { x: 78, z: 78, radius: 43, height: 44, seed: 1927 }
   ];
   for (const spec of mountainSpecs) {
-    // Sample the actual triangulated ground mesh, not the source height formula.
-    // This makes the mountain skirt meet the rendered surface without a seam.
-    const centerGroundY = terrainHeight(spec.x, spec.z);
+    // The terrain mesh is generated directly from plainsHeight(), so sampling
+    // that same deterministic function avoids thousands of expensive raycasts
+    // against the 51,200-triangle ground mesh during mobile map startup.
+    const centerGroundY = plainsHeight(spec.x, spec.z);
     if (!Number.isFinite(centerGroundY)) throw new Error('Mountain base could not sample the walkable ground');
     const random = seededRandom(spec.seed);
     const rings = 18;
@@ -219,11 +220,11 @@ function addCornerMountains(world) {
         const irregularRadius = spec.radius * radiusFactor * (1 + 0.045 * Math.sin(angle * 7 + phase) + 0.025 * Math.cos(angle * 11));
         const x = Math.cos(angle) * irregularRadius;
         const z = Math.sin(angle) * irregularRadius;
-        // Conform the outer ring to the same rendered triangles used by player ground sampling.
+        // Ground vertices use this exact height function; matching it keeps
+        // the mountain skirt seated on the terrain without costly raycasts.
         const worldX = spec.x + x;
         const worldZ = spec.z + z;
-        const sampledGroundY = terrainHeight(worldX, worldZ);
-        const terrainOffset = (Number.isFinite(sampledGroundY) ? sampledGroundY : centerGroundY) - centerGroundY;
+        const terrainOffset = plainsHeight(worldX, worldZ) - centerGroundY;
         const broadPeak = Math.pow(Math.max(0, 1 - t), 1.18) * spec.height;
         const rockyVariation = (Math.sin(angle * 5 + phase) * 2.4
           + Math.cos(angle * 9 - phase) * 1.15) * Math.sin(Math.PI * t) * Math.pow(1 - t, 0.35);
@@ -360,10 +361,10 @@ async function loadPlainsBiome() {
     if (terrainBounds.isEmpty() || terrainBounds.getSize(new THREE.Vector3()).x < WORLD_SIZE - 0.1 || terrainBounds.getSize(new THREE.Vector3()).z < WORLD_SIZE - 0.1) {
       throw new Error('Generated plains terrain failed its 260m footprint validation');
     }
-    // Enable ground raycasts before mountain generation so each mountain skirt
-    // can sample the exact rendered terrain surface beneath its perimeter.
+    // Spawn on the validated ground immediately. Decorative mountain geometry
+    // uses the same deterministic height function and no longer blocks startup
+    // with thousands of full-mesh raycasts on mobile devices.
     mapReady = true;
-    addCornerMountains(world);
     const initialSpawnY = terrainHeight(0, 0);
     if (Number.isFinite(initialSpawnY)) {
       player.position.set(0, initialSpawnY - 0.025, 0);
@@ -371,6 +372,7 @@ async function loadPlainsBiome() {
       target.set(0, player.position.y + 1.35, 0);
       updateCamera();
     }
+    addCornerMountains(world);
     if (status) status.textContent = 'Terrain ready · loading grass…';
 
     // Give the browser two frames to paint the walkable map before decorative work.
