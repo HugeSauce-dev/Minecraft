@@ -251,7 +251,9 @@ async function loadPlainsBiome() {
 
     // Real Poly Haven Grass Medium 02 (CC0): five scanned grass clump variants.
     // One InstancedMesh per source variant keeps draw calls low on mobile.
-    if (status) status.textContent = 'Loading scanned 3D grass…';
+    // This is optional decoration; a failed GLB must never cancel the terrain.
+    try {
+      if (status) status.textContent = 'Loading scanned 3D grass…';
     const grassAsset = await new GLTFLoader().loadAsync('/models/grass_medium_02.glb');
     grassAsset.scene.updateMatrixWorld(true);
     const grassVariants = [];
