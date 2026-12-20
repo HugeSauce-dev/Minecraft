@@ -16,12 +16,12 @@ for (const script of scripts) {
   if (!info.isFile() || info.size === 0) throw new Error('Missing or empty game bundle: ' + path);
   bundleText += await readFile(path, 'utf8');
 }
-if (!bundleText.includes('Minecraft-style voxel world') || !bundleText.includes('Voxel terrain chunk')) {
-  throw new Error('Built game bundle does not contain the seeded voxel world generator');
+if (!bundleText.includes('Infinite seeded Minecraft-style voxel world') || !bundleText.includes('Voxel terrain chunk') || !bundleText.includes('updateVoxelChunks')) {
+  throw new Error('Built game bundle does not contain the streamed infinite voxel world generator');
 }
-if (!bundleText.includes('Create New World') || !bundleText.includes('World ready')) {
+if (!html.includes('Create New World') || !bundleText.includes('World ready')) {
   throw new Error('Built game bundle is missing world creation or ready-state handling');
 }
-console.log('Verified VoxelCraft seeded voxel world bundle. Terrain is generated locally in mobile-sized chunks.');
+console.log('Verified VoxelCraft streamed voxel world bundle. Nearby chunks are generated locally and unloaded behind the player.');
 
 
