@@ -35,25 +35,26 @@ scene.add(sun);
 // Highland Trail is the sole map asset. Its package is verified and installed at build time.
 const mapObstacles = [];
 let player = null;
-let terrainMesh = null;
+const terrainMeshes = [];
 let terrainBounds = null;
+let mapReady = false;
 const terrainRaycaster = new THREE.Raycaster();
 const terrainDown = new THREE.Vector3(0, -1, 0);
 function terrainHeight(x, z) {
-  if (!terrainMesh) return 0;
-  const rayTop = terrainBounds ? terrainBounds.max.y + 40 : 120;
+  if (!mapReady || terrainMeshes.length === 0 || !terrainBounds) return null;
+  const rayTop = terrainBounds.max.y + 40;
   terrainRaycaster.set(new THREE.Vector3(x, rayTop, z), terrainDown);
   terrainRaycaster.near = 0;
-  terrainRaycaster.far = terrainBounds ? terrainBounds.max.y - terrainBounds.min.y + 80 : 260;
-  const hits = terrainRaycaster.intersectObject(terrainMesh, false);
-  return hits.length ? hits[0].point.y : null;
+  terrainRaycaster.far = terrainBounds.max.y - terrainBounds.min.y + 80;
+  const hits = terrainRaycaster.intersectObjects(terrainMeshes, false);
+  return hits.length && Number.isFinite(hits[0].point.y) ? hits[0].point.y : null;
 }
 async function loadHighlandTrail() {
   const status = document.querySelector('.map-status');
   try {
     if (status) status.textContent = 'Loading Highland Trail…';
     const mapUrl = new URL('/models/highland-trail.glb', window.location.origin).href;
-    const response = await fetch(mapUrl, { cache: 'force-cache' });
+    const response = await fetch(mapUrl, { cache: 'no-cache' });
     if (!response.ok) throw new Error('Could not fetch /models/highland-trail.glb (HTTP ' + response.status + ')');
     const modelBytes = await response.arrayBuffer();
     if (modelBytes.byteLength < 20 || new DataView(modelBytes).getUint32(0, true) !== 0x46546c67) {
@@ -76,7 +77,7 @@ async function loadHighlandTrail() {
       const size = bounds.getSize(new THREE.Vector3());
       const terrainLabel = (node.name + ' ' + (node.geometry.name || '')).toLowerCase();
       if (/terrain surface|sampled collision geometry/.test(terrainLabel) && !/terrain edge|not a walkable/.test(terrainLabel)) {
-        terrainMesh = node;
+        terrainMeshes.push(node);
         node.receiveShadow = true;
       } else if (/pine trunk|mossy hill boulder/i.test(node.name)) {
         const center = bounds.getCenter(new THREE.Vector3());
@@ -104,7 +105,7 @@ async function loadHighlandTrail() {
     // Some GLB exporters put the descriptive name on the mesh geometry while
     // the Three.js object receives a generated node name. If that happens, use
     // the largest non-edge horizontal mesh as the walkable surface.
-    if (!terrainMesh) {
+    if (terrainMeshes.length === 0) {
       let largestFootprint = 0;
       mapRoot.traverse((node) => {
         if (!node.isMesh || !node.geometry || /terrain edge|not a walkable/i.test(node.name + ' ' + (node.geometry.name || ''))) return;
@@ -113,35 +114,71 @@ async function loadHighlandTrail() {
         const footprint = size.x * size.z;
         if (Number.isFinite(footprint) && footprint > largestFootprint) {
           largestFootprint = footprint;
-          terrainMesh = node;
+          terrainMeshes.push(node);
         }
       });
-      if (terrainMesh) console.warn('Highland Trail: selected walkable surface by largest mesh footprint fallback.');
+      if (terrainMeshes.length) console.warn('Highland Trail: selected walkable surface by largest mesh footprint fallback.');
     }
-    if (!terrainMesh) throw new Error('Walkable terrain surface was missing: no terrain mesh or valid fallback mesh was found in Highland Trail GLB');
-    terrainMesh.updateWorldMatrix(true, false);
+    if (terrainMeshes.length === 0) throw new Error('Walkable terrain surface was missing: no terrain mesh or valid fallback mesh was found in Highland Trail GLB');
+
+    // Center the walkable terrain itself at world origin. The source GLB may
+    // contain an offset root, so centering only the overall scene is unsafe.
+    mapRoot.updateMatrixWorld(true);
+    const sourceTerrainBounds = new THREE.Box3();
+    for (const mesh of terrainMeshes) sourceTerrainBounds.union(new THREE.Box3().setFromObject(mesh));
+    if (sourceTerrainBounds.isEmpty()) throw new Error('Walkable terrain has empty source bounds');
+    const terrainCenter = sourceTerrainBounds.getCenter(new THREE.Vector3());
+    mapRoot.position.x -= terrainCenter.x;
+    mapRoot.position.z -= terrainCenter.z;
+    for (const obstacle of mapObstacles) {
+      obstacle.x -= terrainCenter.x;
+      obstacle.z -= terrainCenter.z;
+    }
+    mapRoot.updateMatrixWorld(true);
+
     scene.add(mapRoot);
     mapRoot.visible = true;
     mapRoot.traverse((node) => { if (node.isMesh) node.visible = true; });
     mapRoot.updateMatrixWorld(true);
-    terrainBounds = new THREE.Box3().setFromObject(terrainMesh);
-    if (!Number.isFinite(terrainBounds.min.y) || terrainBounds.isEmpty()) throw new Error('Terrain surface has invalid world bounds');
-    if (player) {
-      const spawnCandidates = [[0, 0], [0, 4], [4, 0], [0, -4], [-4, 0], [6, 6], [-6, 6], [6, -6], [-6, -6]];
-      const safeSpawn = spawnCandidates
-        .filter(([x, z]) => mapObstacles.every((obstacle) => {
-          const dx = x - obstacle.x;
-          const dz = z - obstacle.z;
-          const minimum = 0.38 + obstacle.radius;
-          return dx * dx + dz * dz >= minimum * minimum;
-        }))
-        .map(([x, z]) => ({ x, z, groundY: terrainHeight(x, z) }))
-        .find(candidate => Number.isFinite(candidate.groundY));
-      if (!safeSpawn) throw new Error('Could not find a spawn point on the walkable terrain surface');
-      // Player origin is at the feet; place it slightly above the raycast hit to avoid clipping.
-      player.position.set(safeSpawn.x, safeSpawn.groundY + 0.08, safeSpawn.z);
-      target.set(player.position.x, player.position.y + 1.35, player.position.z);
+    terrainBounds = new THREE.Box3();
+    for (const mesh of terrainMeshes) terrainBounds.union(new THREE.Box3().setFromObject(mesh));
+    const terrainSize = terrainBounds.getSize(new THREE.Vector3());
+    if (terrainBounds.isEmpty() || !Number.isFinite(terrainBounds.min.y) ||
+        terrainSize.x < 100 || terrainSize.z < 100 || terrainSize.y <= 0) {
+      throw new Error('Walkable terrain has invalid or undersized world bounds: ' + terrainSize.toArray().join(', '));
     }
+
+    // Search outward from the true terrain center. This avoids assuming that
+    // the GLB origin or the center of the map is a valid walkable spawn.
+    const spawnCandidates = [];
+    for (let ring = 0; ring <= 4; ring++) {
+      const offset = ring * 12;
+      for (let gx = -ring; gx <= ring; gx++) {
+        for (let gz = -ring; gz <= ring; gz++) {
+          if (Math.max(Math.abs(gx), Math.abs(gz)) !== ring) continue;
+          const x = THREE.MathUtils.clamp(gx * 12, terrainBounds.min.x + 8, terrainBounds.max.x - 8);
+          const z = THREE.MathUtils.clamp(gz * 12, terrainBounds.min.z + 8, terrainBounds.max.z - 8);
+          spawnCandidates.push({ x, z, distance: x * x + z * z });
+        }
+      }
+    }
+    spawnCandidates.sort((a, b) => a.distance - b.distance);
+    const safeSpawn = spawnCandidates.find(({ x, z }) =>
+      mapObstacles.every((obstacle) => {
+        const dx = x - obstacle.x;
+        const dz = z - obstacle.z;
+        const minimum = 0.55 + obstacle.radius;
+        return dx * dx + dz * dz >= minimum * minimum;
+      }) && Number.isFinite(terrainHeight(x, z))
+    );
+    if (!safeSpawn) throw new Error('Could not find a safe spawn point on the verified walkable terrain surface');
+
+    // Only enable movement after a real terrain ray hit is confirmed.
+    const spawnY = terrainHeight(safeSpawn.x, safeSpawn.z);
+    player.position.set(safeSpawn.x, spawnY + 0.18, safeSpawn.z);
+    player.visible = true;
+    target.set(player.position.x, player.position.y + 1.35, player.position.z);
+    mapReady = true;
     if (status) status.textContent = 'Highland Trail ready';
     updateCamera();
   } catch (error) {
@@ -173,7 +210,8 @@ playerPart(0.28, 0.78, 0.3, pants, -0.2, 0.38, 0);
 playerPart(0.28, 0.78, 0.3, pants, 0.2, 0.38, 0);
 playerPart(0.3, 0.16, 0.38, boots, -0.2, 0.08, 0.04);
 playerPart(0.3, 0.16, 0.38, boots, 0.2, 0.08, 0.04);
-player.position.set(0, terrainHeight(0, 0), 0);
+player.position.set(0, 0, 0);
+player.visible = false;
 scene.add(player);
 
 const moveInput = { x: 0, y: 0 };
@@ -316,7 +354,7 @@ function animate(time = 0) {
   requestAnimationFrame(animate);
   const delta = Math.min((time - previousFrame) / 1000 || 0, 0.05);
   previousFrame = time;
-  const moveLength = Math.hypot(moveInput.x, moveInput.y);
+  const moveLength = mapReady ? Math.hypot(moveInput.x, moveInput.y) : 0;
   if (moveLength > 0.08) {
     const forwardX = -Math.sin(yaw);
     const forwardZ = -Math.cos(yaw);
@@ -335,11 +373,13 @@ function animate(time = 0) {
     if (canOccupyMapPosition(player.position.x, nextZ)) player.position.z = nextZ;
     player.rotation.y = Math.atan2(moveX, moveZ);
   }
-  const groundY = terrainHeight(player.position.x, player.position.z);
-  // Never snap the player to world Y=0 when a terrain ray misses an edge or steep face.
-  if (Number.isFinite(groundY)) player.position.y = groundY + 0.08;
-  target.set(player.position.x, player.position.y + 1.35, player.position.z);
-  updateCamera();
+  if (mapReady) {
+    const groundY = terrainHeight(player.position.x, player.position.z);
+    // Ignore missed samples; never move the player to world Y=0.
+    if (Number.isFinite(groundY)) player.position.y = groundY + 0.18;
+    target.set(player.position.x, player.position.y + 1.35, player.position.z);
+    updateCamera();
+  }
   renderer.render(scene, camera);
 }
 animate();
