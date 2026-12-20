@@ -65,63 +65,6 @@ function terrainHeight(x, z) {
   return hits.length && Number.isFinite(hits[0].point.y) ? hits[0].point.y : null;
 }
 
-// Match the exact triangles used by the rendered terrain grid. Grass placement
-// must use this surface height rather than the unsampled analytic height, or
-// clumps can float or be buried between terrain vertices.
-function plainsSurfaceHeight(x, z) {
-  const halfSize = WORLD_HALF_SIZE;
-  const segments = 160;
-  const gx = THREE.MathUtils.clamp((x + halfSize) / (halfSize * 2) * segments, 0, segments);
-  const gz = THREE.MathUtils.clamp((z + halfSize) / (halfSize * 2) * segments, 0, segments);
-  const ix = Math.min(segments - 1, Math.floor(gx));
-  const iz = Math.min(segments - 1, Math.floor(gz));
-  const fx = gx - ix;
-  const fz = gz - iz;
-  const x0 = -halfSize + ix * (halfSize * 2 / segments);
-  const x1 = x0 + halfSize * 2 / segments;
-  const z0 = -halfSize + iz * (halfSize * 2 / segments);
-  const z1 = z0 + halfSize * 2 / segments;
-  const h00 = plainsHeight(x0, z0);
-  const h10 = plainsHeight(x1, z0);
-  const h01 = plainsHeight(x0, z1);
-  const h11 = plainsHeight(x1, z1);
-  // The terrain indices split each cell along the h10-to-h01 diagonal.
-  if (fx + fz <= 1) return h00 * (1 - fx - fz) + h10 * fx + h01 * fz;
-  return h10 * (1 - fz) + h01 * (1 - fx) + h11 * (fx + fz - 1);
-}
-
-async function loadPhotorealisticGroundMaps(material) {
-  // Poly Haven Grass Ground (CC0), 1K maps. Keep the local procedural texture
-  // as an immediate/offline fallback while the scanned PBR maps load.
-  const loader = new THREE.TextureLoader();
-  const maps = [
-    ['map', 'https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/grass_ground/grass_ground_diff_1k.jpg'],
-    ['normalMap', 'https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/grass_ground/grass_ground_nor_gl_1k.jpg'],
-    ['roughnessMap', 'https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/grass_ground/grass_ground_rough_1k.jpg']
-  ];
-  const loaded = await Promise.allSettled(maps.map(async ([kind, url]) => {
-    const texture = await loader.loadAsync(url);
-    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-    texture.repeat.set(104, 104);
-    texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-    texture.generateMipmaps = true;
-    texture.minFilter = THREE.LinearMipmapLinearFilter;
-    if (kind === 'map') texture.colorSpace = THREE.SRGBColorSpace;
-    material[kind] = texture;
-    return texture;
-  }));
-  const failures = loaded.filter(result => result.status === 'rejected');
-  if (failures.length) {
-    console.warn('Some scanned ground PBR maps did not load; procedural fallback remains active.', failures);
-    return false;
-  }
-  material.bumpMap = null;
-  material.normalScale.set(0.8, 0.8);
-  material.roughness = 1;
-  material.needsUpdate = true;
-  return true;
-}
-
 function seededRandom(seed) {
   let value = seed >>> 0;
   return () => {
@@ -131,53 +74,30 @@ function seededRandom(seed) {
 }
 
 function createPlainsGroundTexture() {
-  // A tiled, multi-scale grassland surface. The texture is generated locally so
-  // it has no remote dependency and stays small enough for mobile devices.
+  // Locally generated dry earth surface: no grass blades, turf, or remote assets.
   const size = 1024;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d', { alpha: false });
   const random = seededRandom(731942);
-  ctx.fillStyle = '#647b3e';
+  ctx.fillStyle = '#796b53';
   ctx.fillRect(0, 0, size, size);
-
-  // Large irregular vegetation and exposed-soil regions.
-  const patches = [
-    ['#81904c', 0.42], ['#4d6734', 0.34], ['#a49a65', 0.20],
-    ['#3d592f', 0.18], ['#b0a575', 0.12], ['#6d8240', 0.38]
-  ];
-  for (let i = 0; i < 5200; i++) {
-    const [tone, alpha] = patches[Math.floor(random() * patches.length)];
+  const soilTones = ['#8b7b60', '#6d624e', '#a18d6d', '#5e5748', '#978568', '#75634c'];
+  for (let i = 0; i < 18000; i++) {
     const x = random() * size, y = random() * size;
-    const radius = 2 + random() * 30;
-    ctx.globalAlpha = alpha * (0.35 + random() * 0.65);
-    ctx.fillStyle = tone;
+    const radius = 1 + random() * 18;
+    ctx.globalAlpha = 0.12 + random() * 0.38;
+    ctx.fillStyle = soilTones[Math.floor(random() * soilTones.length)];
     ctx.beginPath();
-    ctx.ellipse(x, y, radius * (0.7 + random() * 1.8), radius * (0.35 + random()), random() * Math.PI, 0, Math.PI * 2);
+    ctx.ellipse(x, y, radius * (0.7 + random() * 1.5), radius * (0.35 + random()), random() * Math.PI, 0, Math.PI * 2);
     ctx.fill();
   }
-
-  // Fine mottling, dry stems, leaf litter and tiny soil grains.
-  for (let i = 0; i < 105000; i++) {
+  for (let i = 0; i < 65000; i++) {
     const x = random() * size, y = random() * size;
-    const pick = random();
-    ctx.globalAlpha = 0.10 + random() * 0.28;
-    ctx.strokeStyle = pick < 0.16 ? '#c3ad78' : pick < 0.34 ? '#394d29' : pick < 0.68 ? '#a5b56b' : '#526b35';
-    ctx.lineWidth = 0.35 + random() * 0.9;
-    const length = 1 + random() * 7;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.quadraticCurveTo(x + (random() - 0.5) * 2, y - length * 0.5, x + (random() - 0.5) * 4, y - length);
-    ctx.stroke();
-  }
-  for (let i = 0; i < 5200; i++) {
-    ctx.globalAlpha = 0.16 + random() * 0.34;
-    ctx.fillStyle = random() < 0.52 ? '#c1ad7c' : '#343b2b';
-    const x = random() * size, y = random() * size;
-    const r = 0.35 + random() * 1.6;
-    ctx.beginPath();
-    ctx.ellipse(x, y, r * (0.7 + random()), r, random() * Math.PI, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.globalAlpha = 0.08 + random() * 0.25;
+    ctx.fillStyle = random() < 0.5 ? '#b5a17d' : '#403b31';
+    const r = 0.3 + random() * 1.4;
+    ctx.fillRect(x, y, r, r);
   }
   ctx.globalAlpha = 1;
   const texture = new THREE.CanvasTexture(canvas);
@@ -187,8 +107,6 @@ function createPlainsGroundTexture() {
   texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   texture.generateMipmaps = true;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
-
-  // Reuse the fine surface grain as subtle micro-relief, not as a deep bump.
   return texture;
 }
 async function loadPlainsBiome() {
@@ -199,7 +117,7 @@ async function loadPlainsBiome() {
     world.name = 'VoxelCraft Plains • original procedural world';
     // Shared transform helper used for every instanced terrain prop.
     const dummy = new THREE.Object3D();
-    // Deterministic world RNG shared by grass, trees, and stones.
+    // Deterministic world RNG shared by trees and stones.
     const random = seededRandom(20261220);
     const segments = 160;
     const halfSize = WORLD_HALF_SIZE;
@@ -238,15 +156,9 @@ async function loadPlainsBiome() {
     terrainGeometry.computeVertexNormals();
     const groundTexture = createPlainsGroundTexture();
     const terrainMaterial = new THREE.MeshStandardMaterial({
-      map: groundTexture, bumpMap: groundTexture, bumpScale: 0.075, vertexColors: true, roughness: 1, metalness: 0,
+      map: groundTexture, bumpMap: groundTexture, bumpScale: 0.035, vertexColors: true, roughness: 1, metalness: 0,
       side: THREE.DoubleSide
     });
-    loadPhotorealisticGroundMaps(terrainMaterial).then((loaded) => {
-      if (loaded) {
-        const mapStatus = document.querySelector('.map-status');
-        if (mapStatus) mapStatus.textContent = 'Plains biome ready · scanned PBR ground';
-      }
-    }).catch((error) => console.warn('Scanned ground maps unavailable; using local fallback.', error));
     const ground = new THREE.Mesh(terrainGeometry, terrainMaterial);
     ground.name = 'Walkable Plains Terrain Surface';
     ground.receiveShadow = true;
@@ -269,187 +181,6 @@ async function loadPlainsBiome() {
       updateCamera();
     }
 
-    // Mobile-first procedural 3D grass ground cover.
-    // Each instanced tuft contains six curved, tapered blades with vertex
-    // shading. One draw call renders the entire layer; no per-frame updates,
-    // shadows, transparency sorting, or external downloads are required.
-    {
-      const bladeVertices = [];
-      const bladeColors = [];
-      const bladeIndices = [];
-      const bladeHeight = 0.68;
-      const bladePalette = [0x42652b, 0x628b37, 0x82a94a];
-      const pushVertex = (x, y, z, colorHex) => {
-        bladeVertices.push(x, y, z);
-        const c = new THREE.Color(colorHex);
-        bladeColors.push(c.r, c.g, c.b);
-      };
-      for (let blade = 0; blade < 6; blade++) {
-        const angle = blade * Math.PI / 3 + 0.13;
-        const forwardX = Math.cos(angle);
-        const forwardZ = Math.sin(angle);
-        const sideX = -forwardZ;
-        const sideZ = forwardX;
-        const bend = 0.12 + (blade % 3) * 0.035;
-        const base = bladeVertices.length / 3;
-        // Broad base, narrowed middle, and a pointed, gently leaning tip.
-        const sections = [
-          { y: 0, width: 0.070, lean: 0, tone: bladePalette[0] },
-          { y: bladeHeight * 0.48, width: 0.043, lean: bend * 0.45, tone: bladePalette[1] },
-          { y: bladeHeight, width: 0.002, lean: bend, tone: bladePalette[2] }
-        ];
-        for (const section of sections) {
-          const cx = forwardX * section.lean;
-          const cz = forwardZ * section.lean;
-          pushVertex(cx - sideX * section.width, section.y, cz - sideZ * section.width, section.tone);
-          pushVertex(cx + sideX * section.width, section.y, cz + sideZ * section.width, section.tone);
-        }
-        bladeIndices.push(
-          base, base + 1, base + 2,
-          base + 1, base + 3, base + 2,
-          base + 2, base + 3, base + 4,
-          base + 3, base + 5, base + 4
-        );
-      }
-      const bladeGeometry = new THREE.BufferGeometry();
-      bladeGeometry.setAttribute('position', new THREE.Float32BufferAttribute(bladeVertices, 3));
-      bladeGeometry.setAttribute('color', new THREE.Float32BufferAttribute(bladeColors, 3));
-      bladeGeometry.setIndex(bladeIndices);
-      bladeGeometry.computeVertexNormals();
-      const bladeMaterial = new THREE.MeshStandardMaterial({
-        vertexColors: true,
-        side: THREE.DoubleSide,
-        roughness: 1,
-        metalness: 0
-      });
-      const tuftCount = 9000;
-      const groundCover = new THREE.InstancedMesh(bladeGeometry, bladeMaterial, tuftCount);
-      groundCover.frustumCulled = false;
-      const tuftColor = new THREE.Color();
-      for (let i = 0; i < tuftCount; i++) {
-        let x, z;
-        if (random() < 0.88) {
-          // Concentrate dense, readable grass around the playable area.
-          const radius = Math.sqrt(random()) * 38;
-          const angle = random() * Math.PI * 2;
-          x = Math.cos(angle) * radius;
-          z = Math.sin(angle) * radius;
-        } else {
-          x = (random() - 0.5) * (WORLD_SIZE - 20);
-          z = (random() - 0.5) * (WORLD_SIZE - 20);
-        }
-        const y = plainsSurfaceHeight(x, z);
-        dummy.position.set(x, y + 0.012, z);
-        const scale = 0.78 + random() * 0.62;
-        dummy.scale.set(scale, scale * (0.78 + random() * 0.38), scale);
-        dummy.rotation.set(0, random() * Math.PI * 2, 0);
-        dummy.updateMatrix();
-        groundCover.setMatrixAt(i, dummy.matrix);
-        const variation = 0.82 + random() * 0.32;
-        tuftColor.setRGB(variation, variation, variation);
-        groundCover.setColorAt(i, tuftColor);
-      }
-      groundCover.instanceMatrix.needsUpdate = true;
-      if (groundCover.instanceColor) groundCover.instanceColor.needsUpdate = true;
-      groundCover.name = 'Mobile optimized curved 3D grass ground cover';
-      world.add(groundCover);
-      console.info('Created mobile grass ground cover:', tuftCount, 'tufts, six curved blades per tuft');
-    }
-
-    if (status) status.textContent = 'Terrain ready · loading scanned grass…';
-
-    // Real Poly Haven Grass Medium 02 (CC0): five scanned grass clump variants.
-    // Dense instancing creates a continuous-looking grassland layer with only
-    // five draw calls. Grass remains optional so terrain can still load offline.
-    let scannedGrassLoaded = false;
-    try {
-      if (status) status.textContent = 'Loading scanned 3D grass…';
-    const grassAsset = await new GLTFLoader().loadAsync('/models/grass_medium_02.glb');
-    grassAsset.scene.updateMatrixWorld(true);
-    const grassVariants = [];
-    grassAsset.scene.traverse((node) => {
-      if (!node.isMesh || !node.geometry || !node.material) return;
-      const geometry = node.geometry.clone();
-      const bakedTransform = node.matrixWorld.clone();
-      // The source GLB stores its five clumps as translated sibling nodes.
-      // Bake rotation/scale but discard the layout translation so every
-      // variation can be safely instanced from a shared ground-level origin.
-      bakedTransform.setPosition(0, 0, 0);
-      geometry.applyMatrix4(bakedTransform);
-      geometry.computeBoundingBox();
-      if (!geometry.boundingBox || !Number.isFinite(geometry.boundingBox.min.y)) {
-        throw new Error('Grass model contains invalid vertex bounds');
-      }
-      // Normalize each variant's pivot: centered over its footprint, with its
-      // lowest vertex exactly at y=0. This prevents buried/floating instances.
-      const bounds = geometry.boundingBox;
-      geometry.translate(
-        -(bounds.min.x + bounds.max.x) * 0.5,
-        -bounds.min.y,
-        -(bounds.min.z + bounds.max.z) * 0.5
-      );
-      geometry.computeBoundingSphere();
-      const sourceMaterial = Array.isArray(node.material) ? node.material[0] : node.material;
-      const material = sourceMaterial.clone();
-      material.side = THREE.DoubleSide;
-      material.alphaTest = Math.max(material.alphaTest || 0, 0.4);
-      material.transparent = false;
-      material.depthWrite = true;
-      material.roughness = 1;
-      material.color.set(0xffffff);
-      material.needsUpdate = true;
-      grassVariants.push({ geometry, material });
-    });
-    if (grassVariants.length !== 5) {
-      throw new Error('Grass model validation failed: expected five scanned clump variations, found ' + grassVariants.length);
-    }
-    const patchCenters = Array.from({ length: 90 }, () => ({
-      x: (random() - 0.5) * (WORLD_SIZE - 20),
-      z: (random() - 0.5) * (WORLD_SIZE - 20)
-    }));
-    // Mobile-safe grass budget: 300 instances per variation (1,500 total).
-    // The previous 25,000-instance layer overwhelmed some phone GPUs and could
-    // trigger WebGL context loss or browser termination.
-    const clumpsPerVariant = 300;
-    grassVariants.forEach(({ geometry, material }, variantIndex) => {
-      const grass = new THREE.InstancedMesh(geometry, material, clumpsPerVariant);
-      // Avoid a bad imported-model bounding sphere hiding the entire grass layer.
-      grass.frustumCulled = false;
-      for (let i = 0; i < clumpsPerVariant; i++) {
-        let x = 0;
-        let z = 0;
-        for (let attempt = 0; attempt < 14; attempt++) {
-          if (random() < 0.68) {
-            const center = patchCenters[Math.floor(random() * patchCenters.length)];
-            const radius = Math.sqrt(random()) * (12 + random() * 12);
-            const angle = random() * Math.PI * 2;
-            x = THREE.MathUtils.clamp(center.x + Math.cos(angle) * radius, -WORLD_PROP_LIMIT, WORLD_PROP_LIMIT);
-            z = THREE.MathUtils.clamp(center.z + Math.sin(angle) * radius, -WORLD_PROP_LIMIT, WORLD_PROP_LIMIT);
-          } else {
-            x = (random() - 0.5) * (WORLD_SIZE - 20);
-            z = (random() - 0.5) * (WORLD_SIZE - 20);
-          }
-          if (Math.hypot(x, z) >= 14) break;
-        }
-        const y = plainsSurfaceHeight(x, z);
-        dummy.position.set(x, y + 0.012, z);
-        const scale = 1.65 + random() * 0.65;
-        dummy.scale.setScalar(scale);
-        dummy.rotation.set(0, random() * Math.PI * 2, 0);
-        dummy.updateMatrix();
-        grass.setMatrixAt(i, dummy.matrix);
-      }
-      grass.instanceMatrix.needsUpdate = true;
-      grass.computeBoundingSphere();
-      grass.name = 'Poly Haven scanned grass variation ' + (variantIndex + 1);
-      world.add(grass);
-    });
-      scannedGrassLoaded = true;
-      console.info('Loaded mobile-safe scanned grass variations:', clumpsPerVariant * grassVariants.length, 'instances');
-    } catch (grassError) {
-      console.error('Scanned grass unavailable; keeping generated plains terrain playable:', grassError);
-      if (status) status.textContent = 'Plains terrain ready · grass model unavailable';
-    }
     // Layered deciduous trees: tapered trunks, visible branches and irregular foliage clusters.
     const treeCount = 42;
     const trunkGeometry = new THREE.CylinderGeometry(0.13, 0.25, 3.15, 7);
@@ -550,9 +281,7 @@ async function loadPlainsBiome() {
     player.position.set(safeSpawn.x, spawnY + 0.18, safeSpawn.z);
     player.visible = true;
     target.set(player.position.x, player.position.y + 1.35, player.position.z);
-    if (status) status.textContent = scannedGrassLoaded
-      ? 'Plains biome ready · 1,500 scanned grass clumps'
-      : 'Plains terrain ready · scanned grass model failed to load';
+    if (status) status.textContent = 'Plains biome ready · bare soil terrain';
     updateCamera();
   } catch (error) {
     console.error('Plains biome detail generation failed:', error);
