@@ -85,32 +85,20 @@ for (const asset of assets) {
 
 const modelAssets = [
   {
-    "name": "wild-grass-lod1.glb",
-    "url": "https://tevy.dev/models/grass-clump/v1/lod1.glb"
+    name: 'wild-grass-lod1.glb',
+    url: 'https://tevy.dev/models/grass-clump/v1/lod1.glb'
   },
   {
-    "name": "wild-grass-lod2.glb",
-    "url": "https://tevy.dev/models/grass-clump/v1/lod2.glb"
+    name: 'wild-grass-lod2.glb',
+    url: 'https://tevy.dev/models/grass-clump/v1/lod2.glb'
   },
   {
-    "name": "boulder-small.glb",
-    "url": "https://cdn.3dassets.dev/assets/38755/v1/model.glb"
+    name: 'weathered-rock.glb',
+    url: 'https://mint.gg/examples/library-imports/weathered-boulder.glb'
   },
   {
-    "name": "boulder-medium.glb",
-    "url": "https://cdn.3dassets.dev/assets/38756/v1/model.glb"
-  },
-  {
-    "name": "boulder-large.glb",
-    "url": "https://cdn.3dassets.dev/assets/38757/v1/model.glb"
-  },
-  {
-    "name": "mossy-boulder.glb",
-    "url": "https://cdn.3dassets.dev/assets/38758/v1/model.glb"
-  },
-  {
-    "name": "rock-pile.glb",
-    "url": "https://cdn.3dassets.dev/assets/38761/v1/model.glb"
+    name: 'desert-boulder-set.glb',
+    url: 'https://www.innerscene.com/api/library/desert-boulder-set-cd1cecc6/download'
   }
 ];
 const modelRoot = join(process.cwd(), 'public', 'models');
