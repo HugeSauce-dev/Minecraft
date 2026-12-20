@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import './style.css';
 
 const app = document.querySelector('#app');
@@ -221,91 +222,72 @@ async function loadPlainsBiome() {
     world.add(ground);
     terrainMeshes.push(ground);
 
-    // Dense, low-poly 3D grass tufts. Each tuft is real curved blade geometry
-    // (not flat crossed billboards); instancing keeps draw calls low on mobile.
-    const random = seededRandom(20261220);
-    const bladePositions = [];
-    const bladeNormals = [];
-    const bladeUvs = [];
-    const bladeColors = [];
-    const bladeCountPerTuft = 7;
-    const bladeSegments = 3;
-    const bladeColor = new THREE.Color();
-    for (let blade = 0; blade < bladeCountPerTuft; blade++) {
-      const angle = (blade / bladeCountPerTuft) * Math.PI * 2 + (blade % 2) * 0.23;
-      const height = 0.48 + (blade % 3) * 0.13;
-      const width = 0.055 + (blade % 2) * 0.018;
-      const lean = 0.10 + (blade % 3) * 0.035;
-      const sideX = -Math.sin(angle);
-      const sideZ = Math.cos(angle);
-      const dirX = Math.cos(angle);
-      const dirZ = Math.sin(angle);
-      const shade = 0.78 + (blade % 4) * 0.055;
-      bladeColor.setRGB(0.31 * shade, 0.53 * shade, 0.16 * shade);
-      const baseIndex = bladePositions.length / 3;
-      for (let seg = 0; seg <= bladeSegments; seg++) {
-        const t = seg / bladeSegments;
-        const centerX = dirX * lean * t * t;
-        const centerZ = dirZ * lean * t * t;
-        const halfWidth = width * (1 - t) * (0.88 + 0.12 * Math.sin(t * Math.PI));
-        for (const side of [-1, 1]) {
-          bladePositions.push(
-            centerX + sideX * halfWidth * side,
-            height * t,
-            centerZ + sideZ * halfWidth * side
-          );
-          bladeUvs.push(side * 0.5 + 0.5, t);
-          bladeColors.push(bladeColor.r, bladeColor.g, bladeColor.b);
-        }
-      }
-      for (let seg = 0; seg < bladeSegments; seg++) {
-        const v = baseIndex + seg * 2;
-        bladeNormals.push(0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1);
-      }
-    }
-    const bladeIndices = [];
-    for (let blade = 0; blade < bladeCountPerTuft; blade++) {
-      const base = blade * (bladeSegments + 1) * 2;
-      for (let seg = 0; seg < bladeSegments; seg++) {
-        const v = base + seg * 2;
-        bladeIndices.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
-      }
-    }
-    const grassGeometry = new THREE.BufferGeometry();
-    grassGeometry.setAttribute('position', new THREE.Float32BufferAttribute(bladePositions, 3));
-    grassGeometry.setAttribute('uv', new THREE.Float32BufferAttribute(bladeUvs, 2));
-    grassGeometry.setAttribute('color', new THREE.Float32BufferAttribute(bladeColors, 3));
-    grassGeometry.setIndex(bladeIndices);
-    grassGeometry.computeVertexNormals();
-    const grassMaterial = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      roughness: 0.92,
-      metalness: 0,
-      vertexColors: true,
-      side: THREE.DoubleSide
+    // Real Poly Haven Grass Medium 02 (CC0): five scanned grass clump variants.
+    // One InstancedMesh per source variant keeps draw calls low on mobile.
+    if (status) status.textContent = 'Loading scanned 3D grass…';
+    const grassAsset = await new GLTFLoader().loadAsync('/models/grass_medium_02.glb');
+    grassAsset.scene.updateMatrixWorld(true);
+    const grassVariants = [];
+    grassAsset.scene.traverse((node) => {
+      if (!node.isMesh || !node.geometry || !node.material) return;
+      const geometry = node.geometry.clone();
+      const bakedTransform = node.matrixWorld.clone();
+      // The source GLB lays its five separate clumps side-by-side; center each
+      // variation at its own origin before instancing it across the terrain.
+      bakedTransform.setPosition(0, 0, 0);
+      geometry.applyMatrix4(bakedTransform);
+      geometry.computeBoundingSphere();
+      const sourceMaterial = Array.isArray(node.material) ? node.material[0] : node.material;
+      const material = sourceMaterial.clone();
+      material.side = THREE.DoubleSide;
+      material.alphaTest = Math.max(material.alphaTest || 0, 0.4);
+      material.transparent = false;
+      material.depthWrite = true;
+      material.roughness = 1;
+      material.needsUpdate = true;
+      grassVariants.push({ geometry, material });
     });
-    const grassCount = 18000;
-    const grass = new THREE.InstancedMesh(grassGeometry, grassMaterial, grassCount);
-    grass.frustumCulled = true;
-    const grassColor = new THREE.Color(0.92, 0.98, 0.88);
-    for (let i = 0; i < grass.count; i++) {
-      const x = (random() - 0.5) * 350;
-      const z = (random() - 0.5) * 350;
-      const y = plainsHeight(x, z);
-      dummy.position.set(x, y + 0.015, z);
-      const scale = 0.72 + random() * 0.62;
-      dummy.scale.set(scale, scale * (0.78 + random() * 0.42), scale);
-      dummy.rotation.set(0, random() * Math.PI * 2, 0);
-      dummy.updateMatrix();
-      grass.setMatrixAt(i, dummy.matrix);
-      grass.setColorAt(i, grassColor);
+    if (grassVariants.length !== 5) {
+      throw new Error('Grass model validation failed: expected five scanned clump variations, found ' + grassVariants.length);
     }
-    grass.instanceMatrix.needsUpdate = true;
-    if (grass.instanceColor) grass.instanceColor.needsUpdate = true;
-    grass.computeBoundingSphere();
-    grass.name = 'Instanced 3D PBR Grass Tufts';
-    world.add(grass);
-
+    const patchCenters = Array.from({ length: 54 }, () => ({
+      x: (random() - 0.5) * 330,
+      z: (random() - 0.5) * 330
+    }));
+    const clumpsPerVariant = 900;
+    grassVariants.forEach(({ geometry, material }, variantIndex) => {
+      const grass = new THREE.InstancedMesh(geometry, material, clumpsPerVariant);
+      grass.frustumCulled = true;
+      for (let i = 0; i < clumpsPerVariant; i++) {
+        let x = 0;
+        let z = 0;
+        for (let attempt = 0; attempt < 14; attempt++) {
+          if (random() < 0.78) {
+            const center = patchCenters[Math.floor(random() * patchCenters.length)];
+            const radius = Math.sqrt(random()) * (15 + random() * 12);
+            const angle = random() * Math.PI * 2;
+            x = THREE.MathUtils.clamp(center.x + Math.cos(angle) * radius, -170, 170);
+            z = THREE.MathUtils.clamp(center.z + Math.sin(angle) * radius, -170, 170);
+          } else {
+            x = (random() - 0.5) * 340;
+            z = (random() - 0.5) * 340;
+          }
+          if (Math.hypot(x, z) >= 14) break;
+        }
+        const y = plainsHeight(x, z);
+        dummy.position.set(x, y - 0.006, z);
+        const scale = 1.65 + random() * 0.72;
+        dummy.scale.setScalar(scale);
+        dummy.rotation.set(0, random() * Math.PI * 2, 0);
+        dummy.updateMatrix();
+        grass.setMatrixAt(i, dummy.matrix);
+      }
+      grass.instanceMatrix.needsUpdate = true;
+      grass.computeBoundingSphere();
+      grass.name = 'Poly Haven scanned grass variation ' + (variantIndex + 1);
+      world.add(grass);
+    });
+    console.info('Loaded five scanned grass variations:', clumpsPerVariant * grassVariants.length, 'instances');
     // Layered deciduous trees: tapered trunks, visible branches and irregular foliage clusters.
     const treeCount = 42;
     const trunkGeometry = new THREE.CylinderGeometry(0.13, 0.25, 3.15, 7);
@@ -413,7 +395,7 @@ async function loadPlainsBiome() {
     player.position.set(safeSpawn.x, spawnY + 0.18, safeSpawn.z);
     player.visible = true;
     target.set(player.position.x, player.position.y + 1.35, player.position.z);
-    if (status) status.textContent = 'Plains biome ready';
+    if (status) status.textContent = 'Plains biome ready · scanned 3D grass';
     updateCamera();
   } catch (error) {
     mapReady = false;
