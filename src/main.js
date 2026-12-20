@@ -448,7 +448,7 @@ for (const side of [-1,1]) {
   armPivots.push(arm);
 
   const leg = new THREE.Group();
-  leg.position.set(side*0.155,0.79,0);
+  leg.position.set(side*0.155,1.05,0);
   player.add(leg);
   bodyMesh(upperLegGeometry,pantsMat,leg,0,-0.25,0,1,1,0.95);
   bodyMesh(lowerLegGeometry,pantsMat,leg,0,-0.66,0.015,1,1,0.95);
