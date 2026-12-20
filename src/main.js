@@ -250,8 +250,9 @@ async function loadPlainsBiome() {
     terrainMeshes.push(ground);
 
     // Real Poly Haven Grass Medium 02 (CC0): five scanned grass clump variants.
-    // One InstancedMesh per source variant keeps draw calls low on mobile.
-    // This is optional decoration; a failed GLB must never cancel the terrain.
+    // Dense instancing creates a continuous-looking grassland layer with only
+    // five draw calls. Grass remains optional so terrain can still load offline.
+    let scannedGrassLoaded = false;
     try {
       if (status) status.textContent = 'Loading scanned 3D grass…';
     const grassAsset = await new GLTFLoader().loadAsync('/models/grass_medium_02.glb');
@@ -293,21 +294,25 @@ async function loadPlainsBiome() {
     if (grassVariants.length !== 5) {
       throw new Error('Grass model validation failed: expected five scanned clump variations, found ' + grassVariants.length);
     }
-    const patchCenters = Array.from({ length: 54 }, () => ({
+    const patchCenters = Array.from({ length: 90 }, () => ({
       x: (random() - 0.5) * 330,
       z: (random() - 0.5) * 330
     }));
-    const clumpsPerVariant = 900;
+    // 5,000 instances per scanned variation = 25,000 visible clumps total.
+    // This is substantially denser than the old 4,500-clump scatter while
+    // retaining five draw calls for mobile rendering.
+    const clumpsPerVariant = 5000;
     grassVariants.forEach(({ geometry, material }, variantIndex) => {
       const grass = new THREE.InstancedMesh(geometry, material, clumpsPerVariant);
-      grass.frustumCulled = true;
+      // Avoid a bad imported-model bounding sphere hiding the entire grass layer.
+      grass.frustumCulled = false;
       for (let i = 0; i < clumpsPerVariant; i++) {
         let x = 0;
         let z = 0;
         for (let attempt = 0; attempt < 14; attempt++) {
-          if (random() < 0.78) {
+          if (random() < 0.68) {
             const center = patchCenters[Math.floor(random() * patchCenters.length)];
-            const radius = Math.sqrt(random()) * (15 + random() * 12);
+            const radius = Math.sqrt(random()) * (12 + random() * 12);
             const angle = random() * Math.PI * 2;
             x = THREE.MathUtils.clamp(center.x + Math.cos(angle) * radius, -170, 170);
             z = THREE.MathUtils.clamp(center.z + Math.sin(angle) * radius, -170, 170);
@@ -319,7 +324,7 @@ async function loadPlainsBiome() {
         }
         const y = plainsSurfaceHeight(x, z);
         dummy.position.set(x, y + 0.012, z);
-        const scale = 1.65 + random() * 0.72;
+        const scale = 2.15 + random() * 0.95;
         dummy.scale.setScalar(scale);
         dummy.rotation.set(0, random() * Math.PI * 2, 0);
         dummy.updateMatrix();
@@ -330,6 +335,7 @@ async function loadPlainsBiome() {
       grass.name = 'Poly Haven scanned grass variation ' + (variantIndex + 1);
       world.add(grass);
     });
+      scannedGrassLoaded = true;
       console.info('Loaded five scanned grass variations:', clumpsPerVariant * grassVariants.length, 'instances');
     } catch (grassError) {
       console.error('Scanned grass unavailable; keeping generated plains terrain playable:', grassError);
@@ -442,7 +448,9 @@ async function loadPlainsBiome() {
     player.position.set(safeSpawn.x, spawnY + 0.18, safeSpawn.z);
     player.visible = true;
     target.set(player.position.x, player.position.y + 1.35, player.position.z);
-    if (status) status.textContent = 'Plains biome ready · scanned 3D grass';
+    if (status) status.textContent = scannedGrassLoaded
+      ? 'Plains biome ready · 25,000 scanned grass clumps'
+      : 'Plains terrain ready · scanned grass model failed to load';
     updateCamera();
   } catch (error) {
     mapReady = false;
