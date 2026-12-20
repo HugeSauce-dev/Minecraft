@@ -346,9 +346,16 @@ function buildInstancedModel(modelScene, placements, label, options = {}) {
     const tuneMaterial = (source) => {
       const material = source.clone();
       if (options.rockSurface) {
-        material.roughness = Math.max(material.roughness ?? 0, 0.88);
+        // Some source GLBs have white/neutral materials with no usable albedo.
+        // Apply a stone-gray base tint so the meshes cannot render as pure white;
+        // any supplied rock texture still provides its surface variation.
+        if (material.color) material.color.multiply(new THREE.Color(0x77736d));
+        else material.color = new THREE.Color(0x77736d);
+        material.roughness = Math.max(material.roughness ?? 0, 0.92);
         material.metalness = 0;
-        material.envMapIntensity = 0.35;
+        material.envMapIntensity = 0.2;
+        if (material.emissive) material.emissive.set(0x000000);
+        material.emissiveIntensity = 0;
       }
       return material;
     };
