@@ -130,8 +130,9 @@ function createMossPbrMaps() {
     const ix = Math.floor(gx), iy = Math.floor(gy);
     const fx = gx - ix, fy = gy - iy;
     const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
-    const a = hash(ix, iy, seed), b = hash(ix + 1, iy, seed);
-    const c = hash(ix, iy + 1, seed), d = hash(ix + 1, iy + 1, seed);
+    const wrap = n => ((n % cells) + cells) % cells;
+    const a = hash(wrap(ix), wrap(iy), seed), b = hash(wrap(ix + 1), wrap(iy), seed);
+    const c = hash(wrap(ix), wrap(iy + 1), seed), d = hash(wrap(ix + 1), wrap(iy + 1), seed);
     const ab = a + (b - a) * sx, cd = c + (d - c) * sx;
     return ab + (cd - ab) * sy;
   };
