@@ -74,30 +74,31 @@ function seededRandom(seed) {
 }
 
 function createPlainsGroundTexture() {
-  // Locally generated dry earth surface: no grass blades, turf, or remote assets.
+  // Continuous natural grass turf base: no exposed brown dirt between 3D blades.
   const size = 1024;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d', { alpha: false });
   const random = seededRandom(731942);
-  ctx.fillStyle = '#796b53';
+  ctx.fillStyle = '#526b3d';
   ctx.fillRect(0, 0, size, size);
-  const soilTones = ['#8b7b60', '#6d624e', '#a18d6d', '#5e5748', '#978568', '#75634c'];
-  for (let i = 0; i < 18000; i++) {
+  const grassTones = ['#607b45', '#49643a', '#71864c', '#3f5b35', '#829052', '#566f3d', '#687d43'];
+  // Overlapping fine flecks create a continuous turf surface rather than soil patches.
+  for (let i = 0; i < 26000; i++) {
     const x = random() * size, y = random() * size;
-    const radius = 1 + random() * 18;
-    ctx.globalAlpha = 0.12 + random() * 0.38;
-    ctx.fillStyle = soilTones[Math.floor(random() * soilTones.length)];
+    const radius = 1 + random() * 11;
+    ctx.globalAlpha = 0.12 + random() * 0.30;
+    ctx.fillStyle = grassTones[Math.floor(random() * grassTones.length)];
     ctx.beginPath();
-    ctx.ellipse(x, y, radius * (0.7 + random() * 1.5), radius * (0.35 + random()), random() * Math.PI, 0, Math.PI * 2);
+    ctx.ellipse(x, y, radius * (0.35 + random() * 0.8), radius * (0.12 + random() * 0.35), random() * Math.PI, 0, Math.PI * 2);
     ctx.fill();
   }
-  for (let i = 0; i < 65000; i++) {
+  for (let i = 0; i < 90000; i++) {
     const x = random() * size, y = random() * size;
-    ctx.globalAlpha = 0.08 + random() * 0.25;
-    ctx.fillStyle = random() < 0.5 ? '#b5a17d' : '#403b31';
-    const r = 0.3 + random() * 1.4;
-    ctx.fillRect(x, y, r, r);
+    ctx.globalAlpha = 0.10 + random() * 0.22;
+    ctx.fillStyle = random() < 0.55 ? '#a0a36a' : '#293f2b';
+    const r = 0.35 + random() * 1.2;
+    ctx.fillRect(x, y, r, r * (1.2 + random() * 2.0));
   }
   ctx.globalAlpha = 1;
   const texture = new THREE.CanvasTexture(canvas);
@@ -109,7 +110,6 @@ function createPlainsGroundTexture() {
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   return texture;
 }
-
 
 function createMossPbrMaps() {
   // Multi-scale, tileable noise produces irregular colonies rather than a repeating green carpet.
@@ -514,7 +514,7 @@ async function loadPlainsBiome() {
     player.position.set(safeSpawn.x, spawnY + 0.18, safeSpawn.z);
     player.visible = true;
     target.set(player.position.x, player.position.y + 1.35, player.position.z);
-    if (status) status.textContent = 'Plains biome ready · grass and moss ground cover';
+    if (status) status.textContent = 'Plains biome ready · continuous grass and moss ground cover';
     updateCamera();
   } catch (error) {
     console.error('Plains biome detail generation failed:', error);
