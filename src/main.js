@@ -69,51 +69,64 @@ function seededRandom(seed) {
 }
 
 function createPlainsGroundTexture() {
+  // A tiled, multi-scale grassland surface. The texture is generated locally so
+  // it has no remote dependency and stays small enough for mobile devices.
+  const size = 1024;
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 1024;
+  canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d', { alpha: false });
   const random = seededRandom(731942);
-  // Broad, irregular patches make the ground read as a real grassland from a phone camera.
-  ctx.fillStyle = '#71884a';
-  ctx.fillRect(0, 0, 1024, 1024);
+  ctx.fillStyle = '#647b3e';
+  ctx.fillRect(0, 0, size, size);
+
+  // Large irregular vegetation and exposed-soil regions.
   const patches = [
-    ['#9a965d', 0.23], ['#536f37', 0.25], ['#b0a16a', 0.12],
-    ['#3f6132', 0.18], ['#879b50', 0.22]
+    ['#81904c', 0.42], ['#4d6734', 0.34], ['#a49a65', 0.20],
+    ['#3d592f', 0.18], ['#b0a575', 0.12], ['#6d8240', 0.38]
   ];
-  for (let i = 0; i < 3100; i++) {
-    const [tone, weight] = patches[Math.floor(random() * patches.length)];
-    const x = random() * 1024, y = random() * 1024;
-    const rx = 5 + random() * 42, ry = 3 + random() * 22;
-    ctx.globalAlpha = weight * (0.55 + random() * 0.8);
+  for (let i = 0; i < 5200; i++) {
+    const [tone, alpha] = patches[Math.floor(random() * patches.length)];
+    const x = random() * size, y = random() * size;
+    const radius = 2 + random() * 30;
+    ctx.globalAlpha = alpha * (0.35 + random() * 0.65);
     ctx.fillStyle = tone;
     ctx.beginPath();
-    ctx.ellipse(x, y, rx, ry, random() * Math.PI, 0, Math.PI * 2);
+    ctx.ellipse(x, y, radius * (0.7 + random() * 1.8), radius * (0.35 + random()), random() * Math.PI, 0, Math.PI * 2);
     ctx.fill();
   }
-  // Fine blades, dry stems and tiny soil flecks add visible texture at ground level.
-  for (let i = 0; i < 76000; i++) {
-    const x = random() * 1024, y = random() * 1024;
-    const tone = random();
-    ctx.globalAlpha = 0.12 + random() * 0.28;
-    ctx.strokeStyle = tone < 0.18 ? '#c0a66b' : tone < 0.48 ? '#344f2c' : tone < 0.76 ? '#b0bd70' : '#607c3b';
-    ctx.lineWidth = 0.45 + random() * 1.05;
-    const length = 1 + random() * 8;
+
+  // Fine mottling, dry stems, leaf litter and tiny soil grains.
+  for (let i = 0; i < 105000; i++) {
+    const x = random() * size, y = random() * size;
+    const pick = random();
+    ctx.globalAlpha = 0.10 + random() * 0.28;
+    ctx.strokeStyle = pick < 0.16 ? '#c3ad78' : pick < 0.34 ? '#394d29' : pick < 0.68 ? '#a5b56b' : '#526b35';
+    ctx.lineWidth = 0.35 + random() * 0.9;
+    const length = 1 + random() * 7;
     ctx.beginPath();
     ctx.moveTo(x, y);
-    ctx.lineTo(x + (random() - 0.5) * 3, y - length);
+    ctx.quadraticCurveTo(x + (random() - 0.5) * 2, y - length * 0.5, x + (random() - 0.5) * 4, y - length);
     ctx.stroke();
   }
-  for (let i = 0; i < 1800; i++) {
-    ctx.globalAlpha = 0.18 + random() * 0.22;
-    ctx.fillStyle = random() < 0.5 ? '#b7a77a' : '#4d4a35';
-    const x = random() * 1024, y = random() * 1024;
-    ctx.fillRect(x, y, 1 + random() * 2.5, 1 + random() * 2);
+  for (let i = 0; i < 5200; i++) {
+    ctx.globalAlpha = 0.16 + random() * 0.34;
+    ctx.fillStyle = random() < 0.52 ? '#c1ad7c' : '#343b2b';
+    const x = random() * size, y = random() * size;
+    const r = 0.35 + random() * 1.6;
+    ctx.beginPath();
+    ctx.ellipse(x, y, r * (0.7 + random()), r, random() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
   }
   ctx.globalAlpha = 1;
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping;
-  texture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(16, 16);
+  texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  texture.generateMipmaps = true;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+
+  // Reuse the fine surface grain as subtle micro-relief, not as a deep bump.
   return texture;
 }
 async function loadPlainsBiome() {
@@ -155,7 +168,7 @@ async function loadPlainsBiome() {
     terrainGeometry.computeVertexNormals();
     const groundTexture = createPlainsGroundTexture();
     const terrainMaterial = new THREE.MeshStandardMaterial({
-      map: groundTexture, vertexColors: true, roughness: 1, metalness: 0,
+      map: groundTexture, bumpMap: groundTexture, bumpScale: 0.075, vertexColors: true, roughness: 1, metalness: 0,
       side: THREE.DoubleSide
     });
     const ground = new THREE.Mesh(terrainGeometry, terrainMaterial);
