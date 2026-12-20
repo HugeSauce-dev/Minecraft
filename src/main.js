@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import './style.css';
 
 const app = document.querySelector('#app');
@@ -18,6 +20,13 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.domElement.className = 'map-canvas';
 renderer.domElement.setAttribute('aria-label', 'Interactive 100 by 100 meter grassland map');
 app.prepend(renderer.domElement);
+
+// tevy GLBs use Meshopt-compressed geometry and KTX2 textures; both decoders
+// must be registered or GLTFLoader rejects the files and the scene silently
+// falls back to the old procedural grass.
+const ktx2Loader = new KTX2Loader()
+  .setTranscoderPath('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/basis/')
+  .detectSupport(renderer);
 
 scene.add(new THREE.HemisphereLight(0xe8f5ff, 0x76634b, 1.65));
 const sun = new THREE.DirectionalLight(0xfff3dc, 2.6);
@@ -302,7 +311,9 @@ makeTerrainWalls();
 // Instanced CC0 grass and rock models. Geometry is shared per source mesh to keep draw calls low.
 const randomMap = seededRandom(0x6d6170);
 const mapObstacles = [];
-const modelLoader = new GLTFLoader();
+const modelLoader = new GLTFLoader()
+  .setKTX2Loader(ktx2Loader)
+  .setMeshoptDecoder(MeshoptDecoder);
 const grassDummy = new THREE.Object3D();
 
 function buildInstancedModel(modelScene, placements, label) {
