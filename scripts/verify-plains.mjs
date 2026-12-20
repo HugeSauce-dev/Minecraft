@@ -42,8 +42,13 @@ if (grassNodes.length !== 5 || (gltf.extensionsRequired || []).length) {
 if (!(gltf.materials || []).some(material => material.alphaMode === 'MASK' && material.doubleSided)) {
   throw new Error('Scanned grass GLB is missing its expected double-sided alpha-mask foliage material');
 }
-if (!bundleText.includes('plainsSurfaceHeight') || !bundleText.includes('Grass model contains invalid vertex bounds')) {
-  throw new Error('Grass placement/pivot compatibility fix is missing from the built game bundle');
+const sourcePath = join(root, 'src', 'main.js');
+const sourceText = await readFile(sourcePath, 'utf8');
+if (!sourceText.includes('function plainsSurfaceHeight') ||
+    !sourceText.includes('const y = plainsSurfaceHeight(x, z)') ||
+    !sourceText.includes('geometry.translate(') ||
+    !sourceText.includes('geometry.computeBoundingBox()')) {
+  throw new Error('Grass placement/pivot compatibility fix is missing from the source');
 }
 console.log('Verified scanned grass GLB: five mesh variants, standard glTF 2.0, alpha-mask material, normalized pivots, terrain-matched placement.');
 
