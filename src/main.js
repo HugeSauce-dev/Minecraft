@@ -511,9 +511,9 @@ function buildVoxelChunk(cx, cz) {
     for (let x = x0; x < x0 + size; x++) {
       const localX=x-x0, localZ=z-z0;
       const top = heights[(localZ+1)*stride+(localX+1)];
-      const green = 0.29 + random() * 0.07;
+      // One consistent grass color across every surface tile and streamed chunk.
       quad([[x,top,z],[x,top,z+1],[x+1,top,z+1],[x+1,top,z]],
-        [green * (0.9 + random() * 0.18), 0.42 + random() * 0.12, 0.18 + random() * 0.06]);
+        [0.34, 0.52, 0.22]);
       const sides = [
         { nx:x, nz:z-1, v:[[x,top,z],[x+1,top,z],[x+1,minY,z],[x,minY,z]] },
         { nx:x+1, nz:z, v:[[x+1,top,z],[x+1,top,z+1],[x+1,minY,z+1],[x+1,minY,z]] },
@@ -539,27 +539,10 @@ function buildVoxelChunk(cx, cz) {
   terrainMeshes.push(mesh);
 
   // Deterministic block trees and stones are generated per chunk.
-  const trunks = new THREE.InstancedMesh(voxelBlockGeometry, voxelTrunkMaterial, 3);
-  const leaves = new THREE.InstancedMesh(voxelBlockGeometry, voxelLeafMaterial, 15);
+  // Trees are intentionally disabled for this clean, flat-world preset.
   const stones = new THREE.InstancedMesh(voxelBlockGeometry, voxelStoneMaterial, 8);
   const dummy = new THREE.Object3D();
-  let treeCount = 0, leafCount = 0, stoneCount = 0;
-  for (let i=0;i<3;i++) {
-    const x = x0 + 1 + Math.floor(random() * (size - 2));
-    const z = z0 + 1 + Math.floor(random() * (size - 2));
-    if (Math.hypot(x + 0.5, z + 0.5) < 10) continue;
-    const y = voxelTerrainHeight(x + 0.5, z + 0.5) + 1;
-    const height = 3 + Math.floor(random() * 2);
-    dummy.position.set(x+0.5,y+height/2,z+0.5); dummy.scale.set(0.8,height,0.8); dummy.updateMatrix();
-    trunks.setMatrixAt(treeCount++,dummy.matrix);
-    for (const [ox,oy,oz] of [[0,0,0],[1,0,0],[-1,0,0],[0,0,1],[0,0,-1]]) {
-      dummy.position.set(x+0.5+ox,y+height+oy,z+0.5+oz);
-      dummy.scale.set(1.3,1.2,1.3); dummy.updateMatrix(); leaves.setMatrixAt(leafCount++,dummy.matrix);
-    }
-    mapObstacles.push({x:x+0.5,z:z+0.5,radius:0.72,key});
-  }
-  trunks.count=treeCount; leaves.count=leafCount;
-  trunks.instanceMatrix.needsUpdate=true; leaves.instanceMatrix.needsUpdate=true;
+  let stoneCount = 0;
   for(let i=0;i<8;i++) {
     const x=x0+Math.floor(random()*size), z=z0+Math.floor(random()*size);
     const y=voxelTerrainHeight(x+0.5,z+0.5)+1, scale=0.3+random()*0.4;
@@ -568,8 +551,8 @@ function buildVoxelChunk(cx, cz) {
     stones.setMatrixAt(stoneCount++,dummy.matrix);
   }
   stones.count=stoneCount; stones.instanceMatrix.needsUpdate=true;
-  worldRoot.add(trunks,leaves,stones);
-  voxelChunks.set(key,{cx,cz,meshes:[mesh,trunks,leaves,stones]});
+  worldRoot.add(stones);
+  voxelChunks.set(key,{cx,cz,meshes:[mesh,stones]});
   terrainBounds = terrainBounds || new THREE.Box3();
   terrainBounds.expandByObject(mesh);
 }
