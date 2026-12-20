@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import './style.css';
 
 const app = document.querySelector('#app');
@@ -17,7 +16,7 @@ renderer.toneMappingExposure = 1.12;
 renderer.shadowMap.enabled = false;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.domElement.className = 'map-canvas';
-renderer.domElement.setAttribute('aria-label', 'Interactive 360 by 360 meter Highland Trail map');
+renderer.domElement.setAttribute('aria-label', 'Interactive 360 by 360 meter realistic plains biome');
 app.prepend(renderer.domElement);
 
 scene.add(new THREE.HemisphereLight(0xe8f5ff, 0x76634b, 1.65));
@@ -32,7 +31,7 @@ sun.shadow.camera.bottom = -190;
 sun.shadow.bias = -0.00025;
 scene.add(sun);
 
-// Highland Trail is the sole map asset. Its package is verified and installed at build time.
+// Original VoxelCraft Plains biome: generated locally at runtime, with no external map dependency.
 const mapObstacles = [];
 let player = null;
 const terrainMeshes = [];
@@ -40,165 +39,183 @@ let terrainBounds = null;
 let mapReady = false;
 const terrainRaycaster = new THREE.Raycaster();
 const terrainDown = new THREE.Vector3(0, -1, 0);
+
+function plainsHeight(x, z) {
+  // Low-frequency, low-amplitude undulation: broad natural plains, not rolling hills.
+  return 1.05
+    + Math.sin(x * 0.018 + Math.sin(z * 0.012) * 0.7) * 1.05
+    + Math.cos(z * 0.021 - x * 0.008) * 0.72
+    + Math.sin((x + z) * 0.043) * 0.22
+    + Math.cos((x - z) * 0.037) * 0.16;
+}
+
 function terrainHeight(x, z) {
   if (!mapReady || terrainMeshes.length === 0 || !terrainBounds) return null;
-  const rayTop = terrainBounds.max.y + 40;
-  terrainRaycaster.set(new THREE.Vector3(x, rayTop, z), terrainDown);
+  terrainRaycaster.set(new THREE.Vector3(x, terrainBounds.max.y + 30, z), terrainDown);
   terrainRaycaster.near = 0;
-  terrainRaycaster.far = terrainBounds.max.y - terrainBounds.min.y + 80;
+  terrainRaycaster.far = terrainBounds.max.y - terrainBounds.min.y + 60;
   const hits = terrainRaycaster.intersectObjects(terrainMeshes, false);
   return hits.length && Number.isFinite(hits[0].point.y) ? hits[0].point.y : null;
 }
-async function loadHighlandTrail() {
+
+function seededRandom(seed) {
+  let value = seed >>> 0;
+  return () => {
+    value = (value * 1664525 + 1013904223) >>> 0;
+    return value / 4294967296;
+  };
+}
+
+async function loadPlainsBiome() {
   const status = document.querySelector('.map-status');
   try {
-    if (status) status.textContent = 'Loading Highland Trail…';
-    const mapUrl = new URL('/models/highland-trail.glb', window.location.origin).href;
-    const response = await fetch(mapUrl, { cache: 'no-cache' });
-    if (!response.ok) throw new Error('Could not fetch /models/highland-trail.glb (HTTP ' + response.status + ')');
-    const modelBytes = await response.arrayBuffer();
-    if (modelBytes.byteLength < 20 || new DataView(modelBytes).getUint32(0, true) !== 0x46546c67) {
-      throw new Error('The deployed /models/highland-trail.glb is not a valid GLB file (received ' + modelBytes.byteLength + ' bytes)');
-    }
-    const loader = new GLTFLoader();
-    const gltf = await loader.parseAsync(modelBytes, new URL('/', window.location.origin).href);
-    const mapRoot = gltf.scene;
-    // Preserve the GLB's real 3D proportions. The previous non-uniform scale
-    // enlarged X/Z by ~11–14x but left Y at 1x, flattening hills into a sheet.
-    // Uniform scaling keeps slopes, trees, rocks, and terrain relief proportional.
-    const mapScale = 360 / 32;
-    mapRoot.scale.setScalar(mapScale);
-    mapRoot.position.set(0, 0, 0);
-    mapRoot.updateMatrixWorld(true);
-    const sourceBounds = new THREE.Box3().setFromObject(mapRoot);
-    mapRoot.position.y -= sourceBounds.min.y;
-    mapRoot.updateMatrixWorld(true);
-    mapRoot.traverse((node) => {
-      if (!node.isMesh || !node.geometry) return;
-      node.geometry.computeBoundingBox();
-      const bounds = new THREE.Box3().setFromObject(node);
-      const size = bounds.getSize(new THREE.Vector3());
-      const terrainLabel = (node.name + ' ' + (node.geometry.name || '')).toLowerCase();
-      if (/terrain surface|sampled collision geometry/.test(terrainLabel) && !/terrain edge|not a walkable/.test(terrainLabel)) {
-        terrainMeshes.push(node);
-        node.receiveShadow = true;
-      } else if (/pine trunk|mossy hill boulder/i.test(node.name)) {
-        const center = bounds.getCenter(new THREE.Vector3());
-        const radius = THREE.MathUtils.clamp(Math.max(size.x, size.z) * 0.34, 0.8, 2.4);
-        mapObstacles.push({ x: center.x, z: center.z, radius });
-      }
-      // Imported GLBs can contain tight/invalid bounds or back-face winding that
-      // makes terrain disappear on mobile GPUs. Keep meshes renderable and avoid
-      // relying on GLB frustum bounds; calculate normals only when absent.
-      node.visible = true;
-      node.frustumCulled = false;
-      node.castShadow = false;
-      if (!node.geometry.attributes.normal) node.geometry.computeVertexNormals();
-      if (Array.isArray(node.material)) node.material.forEach((material) => {
-        material.side = THREE.DoubleSide;
-        material.visible = true;
-        material.needsUpdate = true;
-      });
-      else if (node.material) {
-        node.material.side = THREE.DoubleSide;
-        node.material.visible = true;
-        node.material.needsUpdate = true;
-      }
-    });
-    // Some GLB exporters put the descriptive name on the mesh geometry while
-    // the Three.js object receives a generated node name. If that happens, use
-    // the largest non-edge horizontal mesh as the walkable surface.
-    if (terrainMeshes.length === 0) {
-      let largestFootprint = 0;
-      mapRoot.traverse((node) => {
-        if (!node.isMesh || !node.geometry || /terrain edge|not a walkable/i.test(node.name + ' ' + (node.geometry.name || ''))) return;
-        const bounds = new THREE.Box3().setFromObject(node);
-        const size = bounds.getSize(new THREE.Vector3());
-        const footprint = size.x * size.z;
-        if (Number.isFinite(footprint) && footprint > largestFootprint) {
-          largestFootprint = footprint;
-          terrainMeshes.push(node);
+    if (status) status.textContent = 'Generating plains biome…';
+    const world = new THREE.Group();
+    world.name = 'VoxelCraft Plains • original procedural world';
+    const segments = 120;
+    const halfSize = 180;
+    const positions = [];
+    const colors = [];
+    const indices = [];
+    const color = new THREE.Color();
+    for (let iz = 0; iz <= segments; iz++) {
+      const z = -halfSize + (iz / segments) * halfSize * 2;
+      for (let ix = 0; ix <= segments; ix++) {
+        const x = -halfSize + (ix / segments) * halfSize * 2;
+        const y = plainsHeight(x, z);
+        positions.push(x, y, z);
+        const variation = Math.sin(x * 0.11) * Math.cos(z * 0.09) * 0.035
+          + Math.sin((x + z) * 0.19) * 0.018;
+        const shade = THREE.MathUtils.clamp(0.48 + variation - Math.max(0, y - 2.2) * 0.018, 0.34, 0.58);
+        color.setRGB(0.25 + shade * 0.20, 0.37 + shade * 0.30, 0.15 + shade * 0.10);
+        colors.push(color.r, color.g, color.b);
+        if (ix < segments && iz < segments) {
+          const a = iz * (segments + 1) + ix;
+          const b = a + 1;
+          const c = a + segments + 1;
+          const d = c + 1;
+          indices.push(a, c, b, b, c, d);
         }
-      });
-      if (terrainMeshes.length) console.warn('Highland Trail: selected walkable surface by largest mesh footprint fallback.');
+      }
     }
-    if (terrainMeshes.length === 0) throw new Error('Walkable terrain surface was missing: no terrain mesh or valid fallback mesh was found in Highland Trail GLB');
+    const terrainGeometry = new THREE.BufferGeometry();
+    terrainGeometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    terrainGeometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    terrainGeometry.setIndex(indices);
+    terrainGeometry.computeVertexNormals();
+    const terrainMaterial = new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: 0.96, metalness: 0,
+      side: THREE.DoubleSide
+    });
+    const ground = new THREE.Mesh(terrainGeometry, terrainMaterial);
+    ground.name = 'Walkable Plains Terrain Surface';
+    ground.receiveShadow = true;
+    world.add(ground);
+    terrainMeshes.push(ground);
 
-    // Center the walkable terrain itself at world origin. The source GLB may
-    // contain an offset root, so centering only the overall scene is unsafe.
-    mapRoot.updateMatrixWorld(true);
-    const sourceTerrainBounds = new THREE.Box3();
-    for (const mesh of terrainMeshes) sourceTerrainBounds.union(new THREE.Box3().setFromObject(mesh));
-    if (sourceTerrainBounds.isEmpty()) throw new Error('Walkable terrain has empty source bounds');
-    const terrainCenter = sourceTerrainBounds.getCenter(new THREE.Vector3());
-    mapRoot.position.x -= terrainCenter.x;
-    mapRoot.position.z -= terrainCenter.z;
-    for (const obstacle of mapObstacles) {
-      obstacle.x -= terrainCenter.x;
-      obstacle.z -= terrainCenter.z;
+    // One shared instanced grass mesh keeps draw calls low on mobile.
+    const random = seededRandom(20261220);
+    const grassGeometry = new THREE.ConeGeometry(0.075, 0.52, 3, 1);
+    grassGeometry.translate(0, 0.24, 0);
+    const grassMaterial = new THREE.MeshStandardMaterial({ color: 0x78934a, roughness: 1 });
+    const grass = new THREE.InstancedMesh(grassGeometry, grassMaterial, 2600);
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < grass.count; i++) {
+      const x = (random() - 0.5) * 344;
+      const z = (random() - 0.5) * 344;
+      dummy.position.set(x, plainsHeight(x, z) + 0.08, z);
+      const scale = 0.45 + random() * 0.8;
+      dummy.scale.set(scale, scale, scale);
+      dummy.rotation.set(0, random() * Math.PI * 2, (random() - 0.5) * 0.18);
+      dummy.updateMatrix();
+      grass.setMatrixAt(i, dummy.matrix);
     }
-    mapRoot.updateMatrixWorld(true);
+    grass.instanceMatrix.needsUpdate = true;
+    grass.frustumCulled = false;
+    world.add(grass);
 
-    scene.add(mapRoot);
-    mapRoot.visible = true;
-    mapRoot.traverse((node) => { if (node.isMesh) node.visible = true; });
-    mapRoot.updateMatrixWorld(true);
-    terrainBounds = new THREE.Box3();
-    for (const mesh of terrainMeshes) terrainBounds.union(new THREE.Box3().setFromObject(mesh));
-    const terrainSize = terrainBounds.getSize(new THREE.Vector3());
-    if (terrainBounds.isEmpty() || !Number.isFinite(terrainBounds.min.y) ||
-        terrainSize.x < 100 || terrainSize.z < 100 || terrainSize.y <= 0) {
-      throw new Error('Walkable terrain has invalid or undersized world bounds: ' + terrainSize.toArray().join(', '));
+    // Scattered low-poly deciduous trees: trunks and layered crowns are instanced.
+    const treeCount = 42;
+    const trunkGeometry = new THREE.CylinderGeometry(0.16, 0.24, 2.5, 5);
+    const trunkMaterial = new THREE.MeshStandardMaterial({ color: 0x69503a, roughness: 1 });
+    const trunks = new THREE.InstancedMesh(trunkGeometry, trunkMaterial, treeCount);
+    const crownGeometry = new THREE.IcosahedronGeometry(1.55, 1);
+    const crownMaterial = new THREE.MeshStandardMaterial({ color: 0x426b38, roughness: 1, flatShading: true });
+    const crowns = new THREE.InstancedMesh(crownGeometry, crownMaterial, treeCount);
+    for (let i = 0; i < treeCount; i++) {
+      let x = 0, z = 0;
+      for (let attempt = 0; attempt < 12; attempt++) {
+        x = (random() - 0.5) * 320;
+        z = (random() - 0.5) * 320;
+        if (Math.hypot(x, z) > 26) break;
+      }
+      const y = plainsHeight(x, z);
+      const scale = 0.78 + random() * 0.55;
+      dummy.position.set(x, y + 1.2 * scale, z);
+      dummy.scale.set(scale, scale, scale);
+      dummy.rotation.set(0, random() * Math.PI * 2, 0);
+      dummy.updateMatrix();
+      trunks.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(x, y + 3.25 * scale, z);
+      dummy.scale.set(scale, scale * 1.12, scale);
+      dummy.updateMatrix();
+      crowns.setMatrixAt(i, dummy.matrix);
+      mapObstacles.push({ x, z, radius: 1.05 * scale });
     }
+    trunks.instanceMatrix.needsUpdate = true;
+    crowns.instanceMatrix.needsUpdate = true;
+    world.add(trunks, crowns);
 
-    // Enable ray queries now that the terrain meshes and bounds are ready.
-    // Player movement remains gated until a safe spawn is selected below.
+    // Small scattered stones, also instanced to avoid hundreds of draw calls.
+    const stoneCount = 95;
+    const stoneGeometry = new THREE.DodecahedronGeometry(0.55, 0);
+    const stoneMaterial = new THREE.MeshStandardMaterial({ color: 0x77796e, roughness: 1, flatShading: true });
+    const stones = new THREE.InstancedMesh(stoneGeometry, stoneMaterial, stoneCount);
+    for (let i = 0; i < stoneCount; i++) {
+      const x = (random() - 0.5) * 340;
+      const z = (random() - 0.5) * 340;
+      const scale = 0.35 + random() * 0.9;
+      dummy.position.set(x, plainsHeight(x, z) + 0.18 * scale, z);
+      dummy.scale.set(scale * 1.3, scale * 0.75, scale);
+      dummy.rotation.set(random() * 0.35, random() * Math.PI, random() * 0.35);
+      dummy.updateMatrix();
+      stones.setMatrixAt(i, dummy.matrix);
+    }
+    stones.instanceMatrix.needsUpdate = true;
+    world.add(stones);
+
+    scene.add(world);
+    terrainBounds = new THREE.Box3().setFromObject(ground);
+    if (terrainBounds.isEmpty() || terrainBounds.getSize(new THREE.Vector3()).x < 350) {
+      throw new Error('Generated plains terrain failed its size validation');
+    }
     mapReady = true;
 
-    // Search outward from the true terrain center. This avoids assuming that
-    // the GLB origin or the center of the map is a valid walkable spawn.
-    const spawnCandidates = [];
-    for (let ring = 0; ring <= 4; ring++) {
-      const offset = ring * 12;
-      for (let gx = -ring; gx <= ring; gx++) {
-        for (let gz = -ring; gz <= ring; gz++) {
-          if (Math.max(Math.abs(gx), Math.abs(gz)) !== ring) continue;
-          const x = THREE.MathUtils.clamp(gx * 12, terrainBounds.min.x + 8, terrainBounds.max.x - 8);
-          const z = THREE.MathUtils.clamp(gz * 12, terrainBounds.min.z + 8, terrainBounds.max.z - 8);
-          spawnCandidates.push({ x, z, distance: x * x + z * z });
-        }
-      }
-    }
-    spawnCandidates.sort((a, b) => a.distance - b.distance);
+    const spawnCandidates = [{ x: 0, z: 0 }, { x: 8, z: 0 }, { x: -8, z: 0 }, { x: 0, z: 8 }];
     const safeSpawn = spawnCandidates.find(({ x, z }) =>
       mapObstacles.every((obstacle) => {
         const dx = x - obstacle.x;
         const dz = z - obstacle.z;
-        const minimum = 0.55 + obstacle.radius;
+        const minimum = 0.7 + obstacle.radius;
         return dx * dx + dz * dz >= minimum * minimum;
       }) && Number.isFinite(terrainHeight(x, z))
     );
-    if (!safeSpawn) throw new Error('Could not find a safe spawn point on the verified walkable terrain surface');
-
-    // Only enable movement after a real terrain ray hit is confirmed.
+    if (!safeSpawn) throw new Error('Could not find a safe spawn on the generated plains terrain');
     const spawnY = terrainHeight(safeSpawn.x, safeSpawn.z);
     player.position.set(safeSpawn.x, spawnY + 0.18, safeSpawn.z);
     player.visible = true;
     target.set(player.position.x, player.position.y + 1.35, player.position.z);
-    mapReady = true;
-    if (status) status.textContent = 'Highland Trail ready';
+    if (status) status.textContent = 'Plains biome ready';
     updateCamera();
   } catch (error) {
     mapReady = false;
     if (player) player.visible = false;
-    console.error('Highland Trail map failed to load:', error);
-    if (status) status.textContent = 'Map failed: ' + (error?.message || 'unknown loading error');
+    console.error('Plains biome failed to generate:', error);
+    if (status) status.textContent = 'Map failed: ' + (error?.message || 'unknown generation error');
   }
 }
 
-
-// Flowers removed: keep the terrain clear and uncluttered.
-
+// Original generated biome: no external map download, license dependency, or remote asset URL.
 // Simple, readable block-style explorer.
 player = new THREE.Group();
 const skin = new THREE.MeshLambertMaterial({ color: 0xd6a477 });
@@ -304,7 +321,7 @@ viewToggle.addEventListener('click', () => {
 updateCamera();
 
 // Load after the camera target and player controls have been initialized.
-loadHighlandTrail();
+loadPlainsBiome();
 
 const pointers = new Map();
 let lastX = 0;
