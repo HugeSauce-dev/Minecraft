@@ -19,6 +19,9 @@ for (const script of scripts) {
 if (!bundleText.includes('Plains biome') || !bundleText.includes('Walkable Plains Terrain Surface')) {
   throw new Error('Built game bundle does not contain the generated plains terrain implementation');
 }
+if (!bundleText.includes('Mobile optimized 3D grass ground cover')) {
+  throw new Error('Built game bundle is missing the optimized 3D grass layer');
+}
 if (!bundleText.includes('Natural patchy PBR moss over exposed dirt') || !bundleText.includes('Clustered low-profile 3D moss colonies') || !bundleText.includes('normalMap') || !bundleText.includes('roughnessMap') || !bundleText.includes('bumpMap')) {
   throw new Error('Built game bundle is missing the procedural PBR moss ground-cover layer');
 }
