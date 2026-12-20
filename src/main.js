@@ -459,22 +459,10 @@ function addGrassGroundCover(world, random) {
 }
 
 function voxelTerrainHeight(x, z) {
-  // Seeded, interpolated height fields produce stepped Minecraft-like hills.
-  const hash = (gx, gz) => {
-    let n = (Math.imul(gx, 374761393) + Math.imul(gz, 668265263) + Math.imul(worldSeed, 1442695041)) | 0;
-    n = Math.imul(n ^ (n >>> 13), 1274126177);
-    return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
-  };
-  const sample = (scale) => {
-    const gx = Math.floor(x / scale), gz = Math.floor(z / scale);
-    const tx = (x / scale) - gx, tz = (z / scale) - gz;
-    const sx = tx * tx * (3 - 2 * tx), sz = tz * tz * (3 - 2 * tz);
-    const a = THREE.MathUtils.lerp(hash(gx, gz), hash(gx + 1, gz), sx);
-    const b = THREE.MathUtils.lerp(hash(gx, gz + 1), hash(gx + 1, gz + 1), sx);
-    return THREE.MathUtils.lerp(a, b, sz);
-  };
-  const broad = sample(54) * 5.5 + sample(26) * 2.4 + sample(11) * 1.2;
-  return Math.floor(2 + broad);
+  // Superflat world: every terrain column uses the same fixed block height.
+  // Keeping this deterministic height function preserves chunk streaming,
+  // collision sampling, and seeded world creation without hills or mountains.
+  return 2;
 }
 
 const VOXEL_CHUNK_SIZE = 16;
