@@ -170,6 +170,7 @@ async function loadPlainsBiome() {
     const segments = 160;
     const halfSize = 180;
     const positions = [];
+    const uvs = [];
     const colors = [];
     const indices = [];
     const color = new THREE.Color();
@@ -179,10 +180,12 @@ async function loadPlainsBiome() {
         const x = -halfSize + (ix / segments) * halfSize * 2;
         const y = plainsHeight(x, z);
         positions.push(x, y, z);
+        // Explicit UVs are essential: without them Three.js cannot sample the PBR ground maps.
+        uvs.push((ix / segments) * 144, (iz / segments) * 144);
         const variation = Math.sin(x * 0.11) * Math.cos(z * 0.09) * 0.025
           + Math.sin((x + z) * 0.19) * 0.012;
-        const shade = THREE.MathUtils.clamp(0.84 + variation * 2.2 - Math.max(0, y - 3.0) * 0.018, 0.70, 1.02);
-        color.setRGB(0.88 * shade, 0.94 * shade, 0.78 * shade);
+        const shade = THREE.MathUtils.clamp(0.985 + variation * 0.35 - Math.max(0, y - 3.0) * 0.003, 0.94, 1.0);
+        color.setRGB(shade, shade, shade);
         colors.push(color.r, color.g, color.b);
         if (ix < segments && iz < segments) {
           const a = iz * (segments + 1) + ix;
@@ -195,6 +198,7 @@ async function loadPlainsBiome() {
     }
     const terrainGeometry = new THREE.BufferGeometry();
     terrainGeometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    terrainGeometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     terrainGeometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     terrainGeometry.setIndex(indices);
     terrainGeometry.computeVertexNormals();
