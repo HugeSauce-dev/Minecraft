@@ -10,10 +10,26 @@
   <main id="app">
     <div class="map-label">
       <span class="eyebrow">WORLD MAP</span>
-      <strong>Plains Biome</strong>
-      <span>260 × 260 meters</span>
-      <span class="map-status">Generating plains biome…</span>
+      <strong class="world-title">New World</strong>
+      <span>260 × 260 meters · Seeded world</span>
+      <span class="map-status">Choose a seed to create your world</span>
     </div>
+    <button class="new-world-toggle" type="button">New World</button>
+    <section class="world-creation is-open" aria-label="Create a world">
+      <div class="world-creation-panel">
+        <span class="world-eyebrow">VOXELCRAFT</span>
+        <h1>Create New World</h1>
+        <label for="world-name">World name</label>
+        <input id="world-name" maxlength="28" value="New World" autocomplete="off" />
+        <label for="world-seed">World seed</label>
+        <div class="seed-row">
+          <input id="world-seed" inputmode="numeric" value="20261220" autocomplete="off" />
+          <button class="random-seed" type="button">Random</button>
+        </div>
+        <p>Use the same seed to generate the same terrain and features again.</p>
+        <button class="create-world" type="button">Create New World</button>
+      </div>
+    </section>
     <button class="view-toggle" type="button" aria-label="Switch camera view">First person</button>
     <div class="map-help">Move with the left stick · Drag to look · Pinch to zoom</div>
     <div class="joystick" aria-label="Movement joystick"><div class="joystick-stick"></div></div>
