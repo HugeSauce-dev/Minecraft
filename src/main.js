@@ -21,9 +21,7 @@ renderer.domElement.className = 'map-canvas';
 renderer.domElement.setAttribute('aria-label', 'Interactive 360 by 360 meter 3D rolling terrain');
 app.prepend(renderer.domElement);
 
-// tevy GLBs use Meshopt-compressed geometry and KTX2 textures; both decoders
-// must be registered or GLTFLoader rejects the files and the scene silently
-// falls back to the old procedural grass.
+// The new terrain GLB uses Meshopt-compressed geometry and KTX2 textures.
 const ktx2Loader = new KTX2Loader()
   .setTranscoderPath('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/basis/')
   .detectSupport(renderer);
@@ -98,133 +96,25 @@ function loadGroundPbr(folder, material, repeatX, repeatY) {
   });
 }
 
-const groundBaseY = -3.2;
-const ground = new THREE.Mesh(
-  addUv2(new THREE.BoxGeometry(350, 6.4, 350)),
-  new THREE.MeshStandardMaterial({ color: 0x705039, roughness: 1 })
-);
-ground.position.y = groundBaseY - 3.2;
-scene.add(ground);
-loadGroundPbr('dirt', ground.material, 36, 3);
-
-// Seeded, smooth value noise creates irregular hills without the repeating wave pattern.
-function hashGrid(x, z, seed = 0) {
-  let h = Math.imul(x, 374761393) + Math.imul(z, 668265263) + Math.imul(seed, 1442695041);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
-}
-function smoothNoise(x, z, seed) {
-  const ix = Math.floor(x);
-  const iz = Math.floor(z);
-  const fx = x - ix;
-  const fz = z - iz;
-  const sx = fx * fx * (3 - 2 * fx);
-  const sz = fz * fz * (3 - 2 * fz);
-  const a = hashGrid(ix, iz, seed);
-  const b = hashGrid(ix + 1, iz, seed);
-  const c = hashGrid(ix, iz + 1, seed);
-  const d = hashGrid(ix + 1, iz + 1, seed);
-  const top = THREE.MathUtils.lerp(a, b, sx);
-  const bottom = THREE.MathUtils.lerp(c, d, sx);
-  return (THREE.MathUtils.lerp(top, bottom, sz) - 0.5) * 2;
-}
 let importedTerrainMeshes = [];
 const terrainProbe = new THREE.Raycaster();
 let terrainCacheKey = '';
 let terrainCacheHeight = 1.45;
 function terrainHeight(x, z) {
-  if (importedTerrainMeshes.length) {
-    // Sample at half-metre intervals so the dense terrain mesh is not raycast
-    // on every rendered frame while the player stands or walks within a cell.
-    const key = `${Math.round(x * 2)}:${Math.round(z * 2)}`;
-    if (key === terrainCacheKey) return terrainCacheHeight;
-    terrainProbe.set(new THREE.Vector3(x, 80, z), new THREE.Vector3(0, -1, 0));
-    terrainProbe.far = 100;
-    const hit = terrainProbe.intersectObjects(importedTerrainMeshes, false)[0];
-    if (hit) {
-      terrainCacheKey = key;
-      terrainCacheHeight = hit.point.y;
-      return terrainCacheHeight;
-    }
+  if (!importedTerrainMeshes.length) return 1.45;
+  // Sample at half-metre intervals so the dense terrain mesh is not raycast
+  // on every rendered frame while the player stands or walks within a cell.
+  const key = `${Math.round(x * 2)}:${Math.round(z * 2)}`;
+  if (key === terrainCacheKey) return terrainCacheHeight;
+  terrainProbe.set(new THREE.Vector3(x, 80, z), new THREE.Vector3(0, -1, 0));
+  terrainProbe.far = 100;
+  const hit = terrainProbe.intersectObjects(importedTerrainMeshes, false)[0];
+  if (hit) {
+    terrainCacheKey = key;
+    terrainCacheHeight = hit.point.y;
   }
-  const broad = smoothNoise(x * 0.014, z * 0.014, 11) * 2.15;
-  const hills = smoothNoise(x * 0.038, z * 0.038, 23) * 1.05;
-  const shoulders = smoothNoise(x * 0.082, z * 0.082, 37) * 0.42;
-  const detail = smoothNoise(x * 0.19, z * 0.19, 51) * 0.13;
-  const ridgeNoise = smoothNoise(x * 0.026, z * 0.026, 79);
-  const ridges = (1 - Math.abs(ridgeNoise)) * 0.42;
-  const spawnBlend = THREE.MathUtils.smoothstep(Math.hypot(x, z), 5.5, 16);
-  return THREE.MathUtils.lerp(1.45, 1.45 + broad + hills + shoulders + detail + ridges, spawnBlend);
+  return terrainCacheHeight;
 }
-
-const terrainGeometry = addUv2(new THREE.PlaneGeometry(350, 350, 512, 512));
-terrainGeometry.rotateX(-Math.PI / 2);
-const positions = terrainGeometry.attributes.position;
-const terrainColors = [];
-for (let i = 0; i < positions.count; i++) {
-  const x = positions.getX(i);
-  const z = positions.getZ(i);
-  const height = terrainHeight(x, z);
-  positions.setY(i, height);
-  const elevationTint = THREE.MathUtils.clamp((height - 1.45) * 0.035, -0.12, 0.12);
-  terrainColors.push(
-    THREE.MathUtils.clamp(0.96 + elevationTint, 0.78, 1),
-    THREE.MathUtils.clamp(0.98 + elevationTint * 0.65, 0.78, 1),
-    THREE.MathUtils.clamp(0.91 + elevationTint * 0.35, 0.78, 1)
-  );
-}
-positions.needsUpdate = true;
-terrainGeometry.setAttribute('color', new THREE.Float32BufferAttribute(terrainColors, 3));
-terrainGeometry.computeVertexNormals();
-
-const terrain = new THREE.Mesh(
-  terrainGeometry,
-  new THREE.MeshStandardMaterial({ color: 0x668b45, vertexColors: true, roughness: 1 })
-);
-terrain.receiveShadow = true;
-scene.add(terrain);
-loadGroundPbr('grass', terrain.material, 48, 48);
-
-// Close the terrain sides down to the soil base so the land is a solid, continuous chunk.
-function makeTerrainWalls() {
-  const vertices = [];
-  const uvs = [];
-  const indices = [];
-  const steps = 160;
-  const edgePoints = [];
-  for (let i = 0; i <= steps; i++) edgePoints.push(-175 + (350 * i) / steps);
-  const edges = [
-    edgePoints.map(v => [v, -175, 1, 0]),
-    edgePoints.map(v => [175, v, 0, 1]),
-    edgePoints.slice().reverse().map(v => [v, 175, -1, 0]),
-    edgePoints.slice().reverse().map(v => [-175, v, 0, -1])
-  ];
-  for (const edge of edges) {
-    for (let i = 0; i < edge.length; i++) {
-      const [x, z, nx, nz] = edge[i];
-      const top = terrainHeight(x, z);
-      const outward = 0.025;
-      vertices.push(x + nx * outward, top, z + nz * outward);
-      vertices.push(x + nx * outward, groundBaseY, z + nz * outward);
-      uvs.push(i / 8, 0, i / 8, (top - groundBaseY) / 3);
-      if (i < edge.length - 1) {
-        const k = (vertices.length / 3) - 2;
-        indices.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
-      }
-    }
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  addUv2(geometry);
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  const walls = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: 0x705039, roughness: 1, side: THREE.DoubleSide }));
-  scene.add(walls);
-  loadGroundPbr('dirt', walls.material, 36, 3);
-  return walls;
-}
-const terrainWalls = makeTerrainWalls();
 
 // Decorative grass-blade and stone props are intentionally disabled. The PBR grass ground surface remains.
 
@@ -417,9 +307,6 @@ async function installRollingHillMap() {
     });
     if (!importedTerrainMeshes.length) throw new Error('Rolling hill GLB contains no mesh terrain');
     scene.add(mapRoot);
-    ground.visible = false;
-    terrain.visible = false;
-    terrainWalls.visible = false;
     player.position.y = terrainHeight(player.position.x, player.position.z);
     target.y = player.position.y + 1.35;
     console.info('Installed CC0 rolling-hill plains terrain.');
