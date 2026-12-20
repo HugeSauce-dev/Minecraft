@@ -173,21 +173,25 @@ function loadGroundPbr(folder, material, fallbackColor, repeatX, repeatY) {
     loadMap('normal'),
     loadMap('roughness'),
     loadMap('ao').catch(() => null),
+    loadMap('height').catch(() => null),
     loadMap('opacity').catch(() => null)
-  ]).then(([albedo, normal, roughness, ao, opacity]) => {
+  ]).then(([albedo, normal, roughness, ao, height, opacity]) => {
     material.map = albedo;
     material.normalMap = normal;
     material.roughnessMap = roughness;
     material.aoMap = ao;
-    material.aoMapIntensity = ao ? 0.72 : 0;
+    material.aoMapIntensity = ao ? 0.82 : 0;
+    // Use the scanned grayscale height/displacement map for fine surface relief.
+    if (height) {
+      material.bumpMap = height;
+      material.bumpScale = folder === 'grass' ? 0.19 : folder === 'dirt' ? 0.28 : 0.08;
+    }
     if (opacity) {
       material.alphaMap = opacity;
       material.alphaTest = 0.38;
       material.transparent = false;
       material.depthWrite = true;
     }
-    material.bumpMap = null;
-    material.bumpScale = 0;
     material.needsUpdate = true;
   }).catch((error) => {
     console.warn(`Could not load ${folder} PBR textures; using procedural fallback.`, error);
@@ -232,7 +236,7 @@ function terrainHeight(x, z) {
   return 1.45 + broad + hills + undulation + fine;
 }
 
-const terrainGeometry = addUv2(new THREE.PlaneGeometry(100, 100, 192, 192));
+const terrainGeometry = addUv2(new THREE.PlaneGeometry(100, 100, 256, 256));
 terrainGeometry.rotateX(-Math.PI / 2);
 const positions = terrainGeometry.attributes.position;
 const terrainColors = [];
