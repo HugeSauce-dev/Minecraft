@@ -2,9 +2,6 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import './style.css';
 
-const WORLD_SIZE = 260;
-const WORLD_HALF_SIZE = WORLD_SIZE / 2;
-const WORLD_PROP_LIMIT = WORLD_HALF_SIZE - 10;
 let worldSeed = 20261220;
 let worldNoiseOffsetX = 0;
 let worldNoiseOffsetZ = 0;
@@ -104,12 +101,9 @@ function plainsHeight(x, z) {
 }
 
 function terrainHeight(x, z) {
-  if (!mapReady || terrainMeshes.length === 0 || !terrainBounds) return null;
-  terrainRaycaster.set(new THREE.Vector3(x, terrainBounds.max.y + 30, z), terrainDown);
-  terrainRaycaster.near = 0;
-  terrainRaycaster.far = terrainBounds.max.y - terrainBounds.min.y + 60;
-  const hits = terrainRaycaster.intersectObjects(terrainMeshes, false);
-  return hits.length && Number.isFinite(hits[0].point.y) ? hits[0].point.y : null;
+  if (!mapReady) return null;
+  // The collision surface is the exact top face of the generated voxel column.
+  return voxelTerrainHeight(Math.floor(x) + 0.5, Math.floor(z) + 0.5) + 1;
 }
 
 function seededRandom(seed) {
@@ -586,7 +580,8 @@ function updateVoxelChunks(force = false) {
   if (!worldRoot || !player) return;
   const cx = Math.floor(player.position.x / VOXEL_CHUNK_SIZE);
   const cz = Math.floor(player.position.z / VOXEL_CHUNK_SIZE);
-  const wanted = new Set();
+  voxelChunkQueue.splice(0, voxelChunkQueue.length, ...voxelChunkQueue.filter(item =>
+    Math.abs(item.cx-cx)<=VOXEL_KEEP_RADIUS && Math.abs(item.cz-cz)<=VOXEL_KEEP_RADIUS));
   for(let dz=-VOXEL_RENDER_RADIUS;dz<=VOXEL_RENDER_RADIUS;dz++) {
     for(let dx=-VOXEL_RENDER_RADIUS;dx<=VOXEL_RENDER_RADIUS;dx++) {
       const key=voxelChunkKey(cx+dx,cz+dz);
@@ -613,7 +608,7 @@ function updateVoxelChunks(force = false) {
   if(voxelChunkQueue.length) {
     voxelChunkQueue.sort((a,b)=>Math.max(Math.abs(a.cx-cx),Math.abs(a.cz-cz))-Math.max(Math.abs(b.cx-cx),Math.abs(b.cz-cz)));
     const next=voxelChunkQueue.shift();
-    if(!voxelChunks.has(next.key)) buildVoxelChunk(next.cx,next.cz);
+    if(!voxelChunks.has(next.key) && Math.abs(next.cx-cx)<=VOXEL_KEEP_RADIUS && Math.abs(next.cz-cz)<=VOXEL_KEEP_RADIUS) buildVoxelChunk(next.cx,next.cz);
   }
   if(terrainMeshes.length) {
     terrainBounds = new THREE.Box3();
