@@ -5,6 +5,11 @@ import './style.css';
 const WORLD_SIZE = 260;
 const WORLD_HALF_SIZE = WORLD_SIZE / 2;
 const WORLD_PROP_LIMIT = WORLD_HALF_SIZE - 10;
+let worldSeed = 20261220;
+let worldNoiseOffsetX = 0;
+let worldNoiseOffsetZ = 0;
+let activeWorldName = 'New World';
+let worldRoot = null;
 
 const app = document.querySelector('#app');
 const scene = new THREE.Scene();
@@ -87,13 +92,14 @@ const terrainRaycaster = new THREE.Raycaster();
 const terrainDown = new THREE.Vector3(0, -1, 0);
 
 function plainsHeight(x, z) {
-  // Broad, shallow landforms with overlapping natural scales.
-  const broad = Math.sin(x * 0.010 + Math.sin(z * 0.007) * 0.8) * 2.15
-    + Math.cos(z * 0.013 - x * 0.006) * 1.45;
-  const medium = Math.sin((x + z * 0.72) * 0.026) * 0.62
-    + Math.cos((x * 0.65 - z) * 0.031) * 0.38;
-  const fine = Math.sin(x * 0.085 + Math.cos(z * 0.071)) * 0.10
-    + Math.cos(z * 0.093 - x * 0.052) * 0.08;
+  const sx = x + worldNoiseOffsetX;
+  const sz = z + worldNoiseOffsetZ;
+  const broad = Math.sin(sx * 0.010 + Math.sin(sz * 0.007) * 0.8) * 2.15
+    + Math.cos(sz * 0.013 - sx * 0.006) * 1.45;
+  const medium = Math.sin((sx + sz * 0.72) * 0.026) * 0.62
+    + Math.cos((sx * 0.65 - sz) * 0.031) * 0.38;
+  const fine = Math.sin(sx * 0.085 + Math.cos(sz * 0.071)) * 0.10
+    + Math.cos(sz * 0.093 - sx * 0.052) * 0.08;
   return 1.1 + broad + medium + fine;
 }
 
@@ -325,11 +331,10 @@ function createMountainRockTextures(seed) {
 }
 
 function addCornerMountains(world) {
-  // Two low-poly, fully 3D rocky peaks sit in opposite map corners.
-  // Their broad bases extend just inside the world edge and are registered as solid obstacles.
+  const placement = seededRandom(worldSeed ^ 0x5f3759df);
   const mountainSpecs = [
-    { x: -78, z: -78, radius: 47, height: 50, seed: 811 },
-    { x: 78, z: 78, radius: 43, height: 44, seed: 1927 }
+    { x: -72 - placement() * 18, z: -72 - placement() * 18, radius: 39 + placement() * 10, height: 38 + placement() * 16, seed: (worldSeed ^ 811) >>> 0 },
+    { x: 72 + placement() * 18, z: 72 + placement() * 18, radius: 37 + placement() * 10, height: 34 + placement() * 15, seed: (worldSeed ^ 1927) >>> 0 }
   ];
   for (const spec of mountainSpecs) {
     // The terrain mesh is generated directly from plainsHeight(), so sampling
@@ -337,7 +342,7 @@ function addCornerMountains(world) {
     // against the 51,200-triangle ground mesh during mobile map startup.
     const centerGroundY = plainsHeight(spec.x, spec.z);
     if (!Number.isFinite(centerGroundY)) throw new Error('Mountain base could not sample the walkable ground');
-    const random = seededRandom(spec.seed);
+    const random = seededRandom(spec.seed ^ worldSeed);
     const rings = 18;
     const segments = 48;
     const positions = [];
@@ -459,16 +464,28 @@ function addGrassGroundCover(world, random) {
   world.add(grass);
 }
 
-async function loadPlainsBiome() {
+async function loadPlainsBiome(seed = worldSeed, worldName = activeWorldName) {
   const status = document.querySelector('.map-status');
   try {
-    if (status) status.textContent = 'Generating plains biome…';
+    worldSeed = Number.isFinite(seed) ? (seed >>> 0) : 20261220;
+    activeWorldName = (worldName || 'New World').trim().slice(0, 28) || 'New World';
+    const seedRandom = seededRandom(worldSeed);
+    worldNoiseOffsetX = Math.floor(seedRandom() * 100000);
+    worldNoiseOffsetZ = Math.floor(seedRandom() * 100000);
+    if (worldRoot) scene.remove(worldRoot);
+    terrainMeshes.length = 0;
+    mapObstacles.length = 0;
+    terrainBounds = null;
+    mapReady = false;
+    player.visible = false;
+    if (status) status.textContent = 'Generating world…';
     const world = new THREE.Group();
-    world.name = 'VoxelCraft Plains • original procedural world';
+    world.name = `VoxelCraft World • ${activeWorldName} • seed ${worldSeed}`;
+    worldRoot = world;
     // Shared transform helper used for every instanced terrain prop.
     const dummy = new THREE.Object3D();
     // Deterministic world RNG shared by trees and stones.
-    const random = seededRandom(20261220);
+    const random = seededRandom(worldSeed);
     const segments = 160;
     const halfSize = WORLD_HALF_SIZE;
     const positions = [];
@@ -541,7 +558,7 @@ async function loadPlainsBiome() {
     addGrassGroundCover(world, random);
 
     // Layered deciduous trees: tapered trunks, visible branches and irregular foliage clusters.
-    const treeCount = 42;
+    const treeCount = 34 + Math.floor(random() * 23);
     const trunkGeometry = new THREE.CylinderGeometry(0.13, 0.25, 3.15, 7);
     const trunkMaterial = new THREE.MeshStandardMaterial({ color: 0x69503a, roughness: 1 });
     const trunks = new THREE.InstancedMesh(trunkGeometry, trunkMaterial, treeCount);
@@ -609,7 +626,7 @@ async function loadPlainsBiome() {
     if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
     world.add(trunks, branches, crowns);
     // Small scattered stones, also instanced to avoid hundreds of draw calls.
-    const stoneCount = 95;
+    const stoneCount = 70 + Math.floor(random() * 61);
     const stoneGeometry = new THREE.DodecahedronGeometry(0.55, 0);
     const stoneMaterial = new THREE.MeshStandardMaterial({ color: 0x77796e, roughness: 1, flatShading: true });
     const stones = new THREE.InstancedMesh(stoneGeometry, stoneMaterial, stoneCount);
@@ -640,7 +657,9 @@ async function loadPlainsBiome() {
     player.position.set(safeSpawn.x, spawnY - 0.025, safeSpawn.z);
     player.visible = true;
     target.set(player.position.x, player.position.y + 1.35, player.position.z);
-    if (status) status.textContent = 'Plains biome ready · continuous grass ground cover';
+    if (status) status.textContent = `World ready · seed ${worldSeed}`;
+    const worldTitle = document.querySelector('.world-title');
+    if (worldTitle) worldTitle.textContent = activeWorldName;
     updateCamera();
   } catch (error) {
     console.error('Plains biome detail generation failed:', error);
@@ -912,8 +931,30 @@ viewToggle.addEventListener('click', () => {
 });
 updateCamera();
 
-// Load after the camera target and player controls have been initialized.
-loadPlainsBiome();
+// Minecraft-style world creation: the seed is the world's reproducible generation key.
+const worldMenu = document.querySelector('.world-creation');
+const seedInput = document.querySelector('#world-seed');
+const nameInput = document.querySelector('#world-name');
+const createWorldButton = document.querySelector('.create-world');
+const newWorldButton = document.querySelector('.new-world-toggle');
+function randomWorldSeed() { return Math.floor(Math.random() * 2147483647) + 1; }
+document.querySelector('.random-seed')?.addEventListener('click', () => {
+  if (seedInput) seedInput.value = String(randomWorldSeed());
+});
+function createSelectedWorld() {
+  const parsedSeed = Number.parseInt(seedInput?.value ?? '', 10);
+  const selectedSeed = Number.isFinite(parsedSeed) ? (parsedSeed >>> 0) : randomWorldSeed();
+  const selectedName = nameInput?.value || 'New World';
+  if (seedInput) seedInput.value = String(selectedSeed);
+  worldMenu?.classList.remove('is-open');
+  loadPlainsBiome(selectedSeed, selectedName);
+}
+createWorldButton?.addEventListener('click', createSelectedWorld);
+newWorldButton?.addEventListener('click', () => {
+  if (seedInput) seedInput.value = String(randomWorldSeed());
+  if (nameInput) nameInput.value = 'New World';
+  worldMenu?.classList.add('is-open');
+});
 
 const pointers = new Map();
 let lastX = 0;
