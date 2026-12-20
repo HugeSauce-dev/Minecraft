@@ -195,6 +195,8 @@ async function loadPlainsBiome() {
     world.name = 'VoxelCraft Plains • original procedural world';
     // Shared transform helper used for every instanced terrain prop.
     const dummy = new THREE.Object3D();
+    // Deterministic world RNG shared by grass, trees, and stones.
+    const random = seededRandom(20261220);
     const segments = 160;
     const halfSize = 180;
     const positions = [];
@@ -326,7 +328,11 @@ async function loadPlainsBiome() {
       grass.name = 'Poly Haven scanned grass variation ' + (variantIndex + 1);
       world.add(grass);
     });
-    console.info('Loaded five scanned grass variations:', clumpsPerVariant * grassVariants.length, 'instances');
+      console.info('Loaded five scanned grass variations:', clumpsPerVariant * grassVariants.length, 'instances');
+    } catch (grassError) {
+      console.error('Scanned grass unavailable; keeping generated plains terrain playable:', grassError);
+      if (status) status.textContent = 'Plains terrain ready · grass model unavailable';
+    }
     // Layered deciduous trees: tapered trunks, visible branches and irregular foliage clusters.
     const treeCount = 42;
     const trunkGeometry = new THREE.CylinderGeometry(0.13, 0.25, 3.15, 7);
