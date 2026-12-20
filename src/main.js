@@ -186,6 +186,8 @@ async function loadHighlandTrail() {
     if (status) status.textContent = 'Highland Trail ready';
     updateCamera();
   } catch (error) {
+    mapReady = false;
+    if (player) player.visible = false;
     console.error('Highland Trail map failed to load:', error);
     if (status) status.textContent = 'Map failed: ' + (error?.message || 'unknown loading error');
   }
