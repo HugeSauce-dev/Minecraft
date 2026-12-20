@@ -189,65 +189,125 @@ function createGrassTuftGeometry() {
 }
 
 function createMountainRockTextures(seed) {
-  // Small procedural granite/alpine-rock maps: mottled mineral grains,
-  // weathered strata and fine fractures, generated locally for offline play.
+  // Layered, weathered stone: broad mineral mottling, fractured rock plates,
+  // fine grains and branching fissures. Generated locally for offline/mobile play.
   const size = 512;
   const random = seededRandom(seed);
   const colorCanvas = document.createElement('canvas');
   colorCanvas.width = colorCanvas.height = size;
   const ctx = colorCanvas.getContext('2d', { alpha: false });
-  ctx.fillStyle = '#77766f';
+  const palette = ['#77766f', '#85847b', '#969184', '#696d69', '#777d78',
+    '#a29b8d', '#625f59', '#8b8172', '#72716b', '#aaa18f'];
+  ctx.fillStyle = '#817e75';
   ctx.fillRect(0, 0, size, size);
-  const tones = ['#89877e', '#6d6c65', '#99958a', '#5e625f', '#777d7a', '#a29b8b', '#68645e'];
-  for (let i = 0; i < 7200; i++) {
-    const x = random() * size;
-    const y = random() * size;
-    const radius = 1 + random() * 13;
-    ctx.globalAlpha = 0.08 + random() * 0.25;
-    ctx.fillStyle = tones[Math.floor(random() * tones.length)];
-    ctx.beginPath();
-    ctx.ellipse(x, y, radius * (0.45 + random()), radius * (0.3 + random() * 0.9), random() * Math.PI, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  // Fine mineral grains.
-  for (let i = 0; i < 26000; i++) {
+
+  // Broad, overlapping mineral/weathering clouds.
+  for (let i = 0; i < 420; i++) {
     const x = random() * size, y = random() * size;
-    ctx.globalAlpha = 0.12 + random() * 0.3;
-    ctx.fillStyle = random() > 0.5 ? '#d0c9b8' : '#343a39';
-    const w = 0.4 + random() * 1.8;
-    ctx.fillRect(x, y, w, w * (0.5 + random() * 2));
+    const radius = 8 + random() * 58;
+    const tone = palette[Math.floor(random() * palette.length)];
+    const gradient = ctx.createRadialGradient(x, y, 1, x, y, radius);
+    gradient.addColorStop(0, tone);
+    gradient.addColorStop(1, 'rgba(90,88,80,0)');
+    ctx.globalAlpha = 0.12 + random() * 0.22;
+    ctx.fillStyle = gradient;
+    ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
   }
-  // Broken, subtle sediment bands with irregular edges.
-  for (let band = 0; band < 22; band++) {
-    const y = random() * size;
-    ctx.globalAlpha = 0.035 + random() * 0.07;
-    ctx.strokeStyle = random() > 0.5 ? '#d6cdbb' : '#343a3a';
-    ctx.lineWidth = 1 + random() * 5;
+
+  // Angular, overlapping rock plates with subtle lighter and darker facets.
+  for (let i = 0; i < 780; i++) {
+    const x = random() * size, y = random() * size;
+    const rx = 5 + random() * 34, ry = 3 + random() * 20;
+    const sides = 5 + Math.floor(random() * 4);
+    const angle = random() * Math.PI * 2;
+    ctx.beginPath();
+    for (let p = 0; p < sides; p++) {
+      const a = angle + p / sides * Math.PI * 2;
+      const wobble = 0.68 + random() * 0.58;
+      const px = x + Math.cos(a) * rx * wobble;
+      const py = y + Math.sin(a) * ry * wobble;
+      if (p === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.globalAlpha = 0.13 + random() * 0.2;
+    ctx.fillStyle = palette[Math.floor(random() * palette.length)];
+    ctx.fill();
+    ctx.globalAlpha = 0.08 + random() * 0.1;
+    ctx.strokeStyle = random() > 0.5 ? '#d0c7b5' : '#383a37';
+    ctx.lineWidth = 0.5 + random() * 1.4;
+    ctx.stroke();
+  }
+
+  // Irregular sediment seams and weathered vertical mineral streaks.
+  for (let band = 0; band < 34; band++) {
+    let y = random() * size;
+    ctx.globalAlpha = 0.045 + random() * 0.09;
+    ctx.strokeStyle = random() > 0.48 ? '#d4cbb9' : '#343633';
+    ctx.lineWidth = 1 + random() * 4;
     ctx.beginPath();
     ctx.moveTo(0, y);
-    for (let x = 0; x <= size; x += 32) ctx.lineTo(x, y + Math.sin(x * 0.025 + band) * 4 + (random() - 0.5) * 7);
+    for (let x = 0; x <= size; x += 16) {
+      y += (random() - 0.5) * 5;
+      ctx.lineTo(x, y + Math.sin(x * 0.018 + band) * 3);
+    }
     ctx.stroke();
+  }
+  for (let i = 0; i < 95; i++) {
+    const x = random() * size, y = random() * size;
+    const length = 12 + random() * 90;
+    ctx.globalAlpha = 0.035 + random() * 0.07;
+    ctx.strokeStyle = random() > 0.5 ? '#d4c9b5' : '#343633';
+    ctx.lineWidth = 1 + random() * 5;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.bezierCurveTo(x + (random() - 0.5) * 18, y + length * 0.3,
+      x + (random() - 0.5) * 22, y + length * 0.7,
+      x + (random() - 0.5) * 14, y + length);
+    ctx.stroke();
+  }
+
+  // Fine mineral grains, pores and tiny inclusions.
+  for (let i = 0; i < 18000; i++) {
+    const x = random() * size, y = random() * size;
+    ctx.globalAlpha = 0.08 + random() * 0.22;
+    ctx.fillStyle = random() > 0.52 ? '#d7cfbd' : '#343936';
+    const w = 0.35 + random() * 1.35;
+    ctx.fillRect(x, y, w, w * (0.5 + random() * 1.8));
   }
   ctx.globalAlpha = 1;
   const colorTexture = new THREE.CanvasTexture(colorCanvas);
   colorTexture.colorSpace = THREE.SRGBColorSpace;
   colorTexture.wrapS = colorTexture.wrapT = THREE.RepeatWrapping;
-  colorTexture.repeat.set(2, 1.5);
+  colorTexture.repeat.set(2.2, 1.8);
   colorTexture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
   colorTexture.generateMipmaps = true;
 
+  // Height detail combines coarse fractured plates with fine pitting.
   const bumpCanvas = document.createElement('canvas');
   bumpCanvas.width = bumpCanvas.height = size;
   const bumpCtx = bumpCanvas.getContext('2d', { alpha: false });
   bumpCtx.fillStyle = '#808080';
   bumpCtx.fillRect(0, 0, size, size);
-  for (let i = 0; i < 18000; i++) {
+  for (let i = 0; i < 1050; i++) {
     const x = random() * size, y = random() * size;
-    const shade = Math.floor(90 + random() * 105);
+    const radius = 2 + random() * 24;
+    const shade = Math.floor(105 + random() * 65);
+    bumpCtx.globalAlpha = 0.18 + random() * 0.34;
     bumpCtx.fillStyle = `rgb(${shade},${shade},${shade})`;
-    const radius = 0.5 + random() * 3;
-    bumpCtx.fillRect(x, y, radius, radius * (0.6 + random() * 1.5));
+    bumpCtx.beginPath();
+    bumpCtx.ellipse(x, y, radius, radius * (0.35 + random() * 0.65),
+      random() * Math.PI, 0, Math.PI * 2);
+    bumpCtx.fill();
   }
+  for (let i = 0; i < 12500; i++) {
+    const x = random() * size, y = random() * size;
+    const shade = Math.floor(75 + random() * 120);
+    bumpCtx.globalAlpha = 0.3;
+    bumpCtx.fillStyle = `rgb(${shade},${shade},${shade})`;
+    const w = 0.5 + random() * 2;
+    bumpCtx.fillRect(x, y, w, w * (0.5 + random() * 1.5));
+  }
+  bumpCtx.globalAlpha = 1;
   const bumpTexture = new THREE.CanvasTexture(bumpCanvas);
   bumpTexture.wrapS = bumpTexture.wrapT = THREE.RepeatWrapping;
   bumpTexture.repeat.copy(colorTexture.repeat);
@@ -302,7 +362,7 @@ function addCornerMountains(world) {
         uvs.push(segment / segments, ring / rings);
         const shade = THREE.MathUtils.clamp(0.72 + (y / spec.height) * 0.22
           + Math.sin(angle * 6 + t * 22) * 0.045, 0.56, 1.0);
-        color.setRGB(0.47 * shade, 0.48 * shade, 0.46 * shade);
+        color.setRGB(0.84 * shade, 0.85 * shade, 0.82 * shade);
         colors.push(color.r, color.g, color.b);
         if (ring < rings && segment < segments) {
           const a = ring * (segments + 1) + segment;
@@ -321,7 +381,7 @@ function addCornerMountains(world) {
     const rock = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
       map: rockTextures.colorTexture,
       bumpMap: rockTextures.bumpTexture,
-      bumpScale: 0.16,
+      bumpScale: 0.24,
       color: 0xffffff,
       vertexColors: true,
       roughness: 1,
