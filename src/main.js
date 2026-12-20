@@ -499,40 +499,52 @@ for (const side of [-1, 1]) {
 
 // Articulated sleeves, forearms, gloves, cargo trousers and detailed boots.
 const armPivots = [];
+const elbowPivots = [];
 const legPivots = [];
+const kneePivots = [];
 for (const side of [-1, 1]) {
   const arm = new THREE.Group();
   arm.position.set(side * 0.29, 1.43, 0.005);
   player.add(arm);
   characterMesh(new THREE.SphereGeometry(0.125, 16, 12), jacketMat, arm, 0, -0.06, 0, 0.98, 1.05, 0.9);
   characterMesh(new THREE.CapsuleGeometry(0.09, 0.31, 7, 12), jacketMat, arm, 0, -0.29, 0, 1, 1, 0.9);
-  characterMesh(new THREE.CapsuleGeometry(0.076, 0.29, 7, 12), jacketPanelMat, arm, 0, -0.62, 0.005, 1, 1, 0.92);
-  characterMesh(new THREE.CylinderGeometry(0.079, 0.079, 0.065, 12), darkClothMat, arm, 0, -0.77, 0.005);
-  characterMesh(new THREE.CapsuleGeometry(0.063, 0.09, 5, 10), leatherMat, arm, 0, -0.86, 0.02, 1, 1, 0.8);
+  // Forearm and glove rotate independently at the elbow for a more human gait.
+  const elbow = new THREE.Group();
+  elbow.position.set(0, -0.47, 0);
+  arm.add(elbow);
+  characterMesh(new THREE.CapsuleGeometry(0.076, 0.29, 7, 12), jacketPanelMat, elbow, 0, -0.15, 0.005, 1, 1, 0.92);
+  characterMesh(new THREE.CylinderGeometry(0.079, 0.079, 0.065, 12), darkClothMat, elbow, 0, -0.30, 0.005);
+  characterMesh(new THREE.CapsuleGeometry(0.063, 0.09, 5, 10), leatherMat, elbow, 0, -0.39, 0.02, 1, 1, 0.8);
   // Elbow reinforcement and sleeve pocket.
   characterMesh(new THREE.SphereGeometry(0.085, 12, 9), jacketPanelMat, arm, 0, -0.43, -0.045, 0.9, 0.7, 0.45);
   characterMesh(new THREE.BoxGeometry(0.075, 0.10, 0.018), darkClothMat, arm, side * -0.045, -0.22, 0.082);
   characterMesh(new THREE.BoxGeometry(0.055, 0.012, 0.012), detailMat, arm, side * -0.045, -0.19, 0.094);
   armPivots.push(arm);
+  elbowPivots.push(elbow);
 
   const leg = new THREE.Group();
   leg.position.set(side * 0.145, 1.04, 0);
   player.add(leg);
   characterMesh(new THREE.CapsuleGeometry(0.112, 0.37, 8, 12), pantsMat, leg, 0, -0.23, 0, 1.05, 1, 0.95);
-  characterMesh(new THREE.CapsuleGeometry(0.086, 0.35, 8, 12), pantsMat, leg, 0, -0.62, 0.008, 1, 1, 0.94);
+  // Lower leg, ankle and boot pivot independently to create a visible knee bend.
+  const knee = new THREE.Group();
+  knee.position.set(0, -0.43, 0);
+  leg.add(knee);
+  characterMesh(new THREE.CapsuleGeometry(0.086, 0.35, 8, 12), pantsMat, knee, 0, -0.19, 0.008, 1, 1, 0.94);
   // Cargo pocket, flap, stitching and knee pad.
   characterMesh(new THREE.BoxGeometry(0.15, 0.18, 0.035), darkClothMat, leg, side * 0.045, -0.31, 0.092);
   characterMesh(new THREE.BoxGeometry(0.155, 0.045, 0.045), jacketPanelMat, leg, side * 0.045, -0.23, 0.105);
-  characterMesh(new THREE.SphereGeometry(0.09, 12, 8), darkClothMat, leg, 0, -0.55, 0.075, 0.95, 0.75, 0.35);
-  characterMesh(new THREE.CylinderGeometry(0.093, 0.096, 0.065, 12), leatherMat, leg, 0, -0.78, 0.01);
+  characterMesh(new THREE.SphereGeometry(0.09, 12, 8), darkClothMat, knee, 0, -0.12, 0.075, 0.95, 0.75, 0.35);
+  characterMesh(new THREE.CylinderGeometry(0.093, 0.096, 0.065, 12), leatherMat, knee, 0, -0.35, 0.01);
   // Boot upper, toe cap, sole and visible laces.
-  characterMesh(new THREE.BoxGeometry(0.19, 0.19, 0.30), bootMat, leg, 0, -0.91, 0.045);
-  characterMesh(new THREE.SphereGeometry(0.105, 12, 9), leatherMat, leg, 0, -0.89, 0.16, 0.95, 0.72, 1.15);
-  characterMesh(new THREE.BoxGeometry(0.205, 0.038, 0.34), soleMat, leg, 0, -1.015, 0.055);
+  characterMesh(new THREE.BoxGeometry(0.19, 0.19, 0.30), bootMat, knee, 0, -0.48, 0.045);
+  characterMesh(new THREE.SphereGeometry(0.105, 12, 9), leatherMat, knee, 0, -0.46, 0.16, 0.95, 0.72, 1.15);
+  characterMesh(new THREE.BoxGeometry(0.205, 0.038, 0.34), soleMat, knee, 0, -0.585, 0.055);
   for (let lace = 0; lace < 4; lace++) {
-    seam(leg, -0.045, -0.84 - lace * 0.027, 0.19, 0.045, -0.84 - lace * 0.027, 0.19, 0.006, detailMat);
+    seam(knee, -0.045, -0.41 - lace * 0.027, 0.19, 0.045, -0.41 - lace * 0.027, 0.19, 0.006, detailMat);
   }
   legPivots.push(leg);
+  kneePivots.push(knee);
 }
 player.position.set(0, 0, 0);
 player.visible = false;
@@ -705,6 +717,14 @@ function animate(time = 0) {
     const phase = index === 0 ? oppositeStride : stride;
     limb.rotation.x = phase * 0.34 * gaitBlend - 0.035;
     limb.rotation.z = (index === 0 ? -1 : 1) * (0.025 + gaitBlend * 0.025);
+  });
+  elbowPivots.forEach((limb, index) => {
+    const phase = index === 0 ? stride : oppositeStride;
+    limb.rotation.x = -0.12 + Math.max(0, phase) * 0.22 * gaitBlend;
+  });
+  kneePivots.forEach((limb, index) => {
+    const phase = index === 0 ? stride : oppositeStride;
+    limb.rotation.x = Math.max(0, phase) * 0.42 * gaitBlend;
   });
   head.rotation.x = -0.025 + Math.sin(gaitPhase * 2) * 0.012 * gaitBlend;
   head.rotation.z = Math.sin(gaitPhase) * 0.018 * gaitBlend;
