@@ -192,8 +192,8 @@ function addCornerMountains(world) {
   // Two low-poly, fully 3D rocky peaks sit in opposite map corners.
   // Their broad bases extend just inside the world edge and are registered as solid obstacles.
   const mountainSpecs = [
-    { x: -103, z: -103, radius: 48, height: 50, seed: 811 },
-    { x: 103, z: 103, radius: 44, height: 44, seed: 1927 }
+    { x: -78, z: -78, radius: 47, height: 50, seed: 811 },
+    { x: 78, z: 78, radius: 43, height: 44, seed: 1927 }
   ];
   for (const spec of mountainSpecs) {
     const random = seededRandom(spec.seed);
@@ -212,14 +212,18 @@ function addCornerMountains(world) {
         const angle = (segment / segments) * Math.PI * 2;
         const aIndex = segment % segments;
         const ridge = angular[aIndex];
-        const broadPeak = Math.pow(Math.max(0, 1 - t), 1.18) * spec.height;
-        const rockyVariation = (Math.sin(angle * 5 + phase) * 2.4
-          + Math.cos(angle * 9 - phase) * 1.15) * Math.pow(1 - t, 0.7);
-        const cliffSteps = Math.sin(t * 31 + angle * 3) * 0.75 * (0.25 + t);
-        const y = Math.max(0.35, broadPeak * ridge + rockyVariation + cliffSteps);
         const irregularRadius = spec.radius * radiusFactor * (1 + 0.045 * Math.sin(angle * 7 + phase) + 0.025 * Math.cos(angle * 11));
         const x = Math.cos(angle) * irregularRadius;
         const z = Math.sin(angle) * irregularRadius;
+        // The outer mountain ring follows the exact plains height, preventing visible gaps.
+        const worldX = spec.x + x;
+        const worldZ = spec.z + z;
+        const terrainOffset = plainsHeight(worldX, worldZ) - plainsHeight(spec.x, spec.z);
+        const broadPeak = Math.pow(Math.max(0, 1 - t), 1.18) * spec.height;
+        const rockyVariation = (Math.sin(angle * 5 + phase) * 2.4
+          + Math.cos(angle * 9 - phase) * 1.15) * Math.sin(Math.PI * t) * Math.pow(1 - t, 0.35);
+        const cliffSteps = Math.sin(t * 31 + angle * 3) * 0.75 * Math.sin(Math.PI * t);
+        const y = terrainOffset + broadPeak * (0.9 + 0.1 * ridge) + rockyVariation + cliffSteps;
         positions.push(x, y, z);
         const shade = THREE.MathUtils.clamp(0.72 + (y / spec.height) * 0.22
           + Math.sin(angle * 6 + t * 22) * 0.045, 0.56, 1.0);
@@ -241,7 +245,7 @@ function addCornerMountains(world) {
       color: 0xffffff, vertexColors: true, roughness: 1, metalness: 0, flatShading: true, side: THREE.DoubleSide
     }));
     rock.name = '3D corner mountain';
-    rock.position.set(spec.x, plainsHeight(spec.x, spec.z) - 0.25, spec.z);
+    rock.position.set(spec.x, plainsHeight(spec.x, spec.z), spec.z);
     rock.castShadow = false;
     rock.receiveShadow = true;
     world.add(rock);
