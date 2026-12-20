@@ -51,7 +51,10 @@ async function loadHighlandTrail() {
   try {
     status.textContent = 'Loading Highland Trail…';
     const loader = new GLTFLoader();
-    const gltf = await loader.loadAsync(new URL('models/highland-trail.glb', document.baseURI).href);
+    const mapUrl = new URL('/models/highland-trail.glb', window.location.origin).href;
+    const mapCheck = await fetch(mapUrl, { method: 'HEAD', cache: 'no-store' });
+    if (!mapCheck.ok) throw new Error('Map file /models/highland-trail.glb is missing from the deployed site (HTTP ' + mapCheck.status + ')');
+    const gltf = await loader.loadAsync(mapUrl);
     const mapRoot = gltf.scene;
     // Preserve vertical relief while fitting the 32 × 26 m source into the 360 m game boundary.
     mapRoot.scale.set(360 / 32, 1, 360 / 26);
