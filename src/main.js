@@ -1,7 +1,4 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import './style.css';
 
 const app = document.querySelector('#app');
@@ -19,38 +16,8 @@ renderer.toneMappingExposure = 1.12;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.domElement.className = 'map-canvas';
-renderer.domElement.setAttribute('aria-label', 'Interactive 360 by 360 meter 3D rolling terrain');
+renderer.domElement.setAttribute('aria-label', 'Interactive 360 by 360 meter grassland map');
 app.prepend(renderer.domElement);
-
-// The new terrain GLB uses Meshopt-compressed geometry and KTX2 textures.
-const ktx2Loader = new KTX2Loader()
-  .setTranscoderPath(new URL('/basis/', document.baseURI).href)
-  .detectSupport(renderer);
-
-const gltfLoader = new GLTFLoader();
-gltfLoader.setKTX2Loader(ktx2Loader);
-gltfLoader.setMeshoptDecoder(MeshoptDecoder);
-const modelCache = new Map();
-function loadModel(url) {
-  if (!modelCache.has(url)) {
-    modelCache.set(url, (async () => {
-      const assetUrl = new URL(url, document.baseURI);
-      const response = await fetch(assetUrl.href, { cache: 'no-store' });
-      if (!response.ok) {
-        throw new Error(`Terrain asset request failed: HTTP ${response.status} at ${assetUrl.pathname}`);
-      }
-      const data = await response.arrayBuffer();
-      if (data.byteLength < 20) throw new Error('Terrain GLB response was empty or truncated');
-      const resourcePath = new URL('.', assetUrl).href;
-      return await new Promise((resolve, reject) => {
-        gltfLoader.parse(data, resourcePath, (gltf) => resolve(gltf.scene), (error) => {
-          reject(new Error(`Terrain GLB parse failed: ${error?.message || error || 'unknown GLTF error'}`));
-        });
-      });
-    })());
-  }
-  return modelCache.get(url);
-}
 
 scene.add(new THREE.HemisphereLight(0xe8f5ff, 0x76634b, 1.65));
 const sun = new THREE.DirectionalLight(0xfff3dc, 2.6);
@@ -126,34 +93,17 @@ function loadGroundPbr(folder, material, repeatX, repeatY) {
   });
 }
 
-let importedTerrainMeshes = [];
-const terrainProbe = new THREE.Raycaster();
-let terrainCacheKey = '';
-let terrainCacheHeight = 0;
-let importedTerrainBounds = null;
-function terrainHeight(x, z) {
-  if (!importedTerrainMeshes.length || !importedTerrainBounds) return 0;
-  // Sample at half-metre intervals so the dense terrain mesh is not raycast
-  // on every rendered frame while the player stands or walks within a cell.
-  const key = `${Math.round(x * 2)}:${Math.round(z * 2)}`;
-  if (key === terrainCacheKey) return terrainCacheHeight;
-  // Cast well above the complete terrain bounds. A missed ray must never
-  // place the player at the bottom of a hill, where the camera can be buried.
-  const size = importedTerrainBounds.getSize(new THREE.Vector3());
-  const originY = importedTerrainBounds.max.y + Math.max(100, size.y + 50);
-  terrainProbe.set(new THREE.Vector3(x, originY, z), new THREE.Vector3(0, -1, 0));
-  terrainProbe.near = 0;
-  terrainProbe.far = size.y + Math.max(200, size.y + 100);
-  const hit = terrainProbe.intersectObjects(importedTerrainMeshes, true)[0];
-  if (hit) {
-    terrainCacheKey = key;
-    terrainCacheHeight = hit.point.y;
-    return terrainCacheHeight;
-  }
-  // Keep the player above the visible terrain if an unusual mesh cannot be
-  // raycast (for example, malformed source normals or an edge outside bounds).
-  return importedTerrainBounds.max.y + 1;
-}
+// The rolling-hill import and its runtime loader have been removed.
+// VoxelCraft now uses a simple, reliable flat grassland surface.
+const mapGround = new THREE.Mesh(
+  new THREE.PlaneGeometry(360, 360, 1, 1),
+  new THREE.MeshStandardMaterial({ color: 0x638b45, roughness: 1 })
+);
+mapGround.rotation.x = -Math.PI / 2;
+mapGround.receiveShadow = true;
+mapGround.name = 'Flat grassland ground';
+scene.add(mapGround);
+function terrainHeight() { return 0; }
 
 // Decorative grass-blade and stone props are intentionally disabled. The PBR grass ground surface remains.
 
@@ -302,107 +252,7 @@ playerPart(0.3, 0.16, 0.38, boots, 0.2, 0.08, 0.04);
 player.position.set(0, terrainHeight(0, 0), 0);
 scene.add(player);
 
-async function installRollingHillMap() {
-  try {
-    const mapRoot = await loadModel('/models/rolling-hill.glb');
-    // Inspect the actual GLB bounds before orienting it. Terrain exports are
-    // not consistent about their up axis, so use the shortest axis as elevation.
-    mapRoot.rotation.set(0, 0, 0);
-    mapRoot.scale.setScalar(1);
-    mapRoot.updateMatrixWorld(true);
-    const sourceBounds = new THREE.Box3().setFromObject(mapRoot);
-    const sourceSize = sourceBounds.getSize(new THREE.Vector3());
-    const axes = [
-      { axis: 'X', size: sourceSize.x },
-      { axis: 'Y', size: sourceSize.y },
-      { axis: 'Z', size: sourceSize.z }
-    ].sort((a, b) => a.size - b.size);
-    const verticalAxis = axes[0].axis;
-    if (verticalAxis === 'Z') mapRoot.rotation.x = -Math.PI / 2;
-    else if (verticalAxis === 'X') mapRoot.rotation.z = Math.PI / 2;
-    // Y-up assets need no rotation.
-    mapRoot.updateMatrixWorld(true);
-    // Normalize exported GLB units to the game's 360 m map footprint.
-    // Some terrain exporters store dimensions in centimetres or normalized units,
-    // so do not reject a valid terrain merely because its source units are small.
-    const orientedBounds = new THREE.Box3().setFromObject(mapRoot);
-    const orientedSize = orientedBounds.getSize(new THREE.Vector3());
-    const horizontalExtent = Math.max(orientedSize.x, orientedSize.z);
-    if (!Number.isFinite(horizontalExtent) || horizontalExtent <= 0 ||
-        !Number.isFinite(orientedSize.y) || orientedSize.y <= 0) {
-      throw new Error(`Invalid rolling-hill source dimensions: ${orientedSize.toArray().join(', ')}`);
-    }
-    const mapScale = 360 / horizontalExtent;
-    mapRoot.scale.setScalar(mapScale);
-    mapRoot.updateMatrixWorld(true);
-    const bounds = new THREE.Box3().setFromObject(mapRoot);
-    const center = bounds.getCenter(new THREE.Vector3());
-    mapRoot.position.x -= center.x;
-    mapRoot.position.z -= center.z;
-    mapRoot.position.y -= bounds.min.y;
-    mapRoot.updateMatrixWorld(true);
-    mapRoot.visible = true;
-    mapRoot.traverse((node) => {
-      node.visible = true;
-      if (node.isMesh && node.geometry) {
-        // Large terrain receives shadows but does not waste time rendering its own shadow map.
-        node.castShadow = false;
-        node.receiveShadow = true;
-        // Avoid mobile frustum false-negatives on the large imported terrain mesh.
-        node.frustumCulled = false;
-        if (!node.geometry.attributes.normal) node.geometry.computeVertexNormals();
-        node.geometry.computeBoundingBox();
-        node.geometry.computeBoundingSphere();
-        if (!node.material) node.material = new THREE.MeshStandardMaterial({
-          color: 0x82966a, roughness: 1, side: THREE.DoubleSide
-        });
-        const materials = Array.isArray(node.material) ? node.material : [node.material];
-        for (const material of materials) {
-          if (!material) continue;
-          material.visible = true;
-          // The source terrain contains inconsistent face normals; render both sides.
-          material.side = THREE.DoubleSide;
-          material.transparent = false;
-          material.opacity = 1;
-          material.depthWrite = true;
-          material.needsUpdate = true;
-        }
-        importedTerrainMeshes.push(node);
-      }
-    });
-    if (!importedTerrainMeshes.length) throw new Error('Rolling hill GLB contains no mesh terrain');
-    scene.add(mapRoot);
-    mapRoot.updateMatrixWorld(true);
-    importedTerrainBounds = new THREE.Box3().setFromObject(mapRoot);
-    const terrainSize = importedTerrainBounds.getSize(new THREE.Vector3());
-    if (!terrainSize.toArray().every(Number.isFinite) ||
-        terrainSize.x < 300 || terrainSize.z < 300 || terrainSize.y <= 0) {
-      throw new Error(`Invalid normalized rolling-hill dimensions: ${terrainSize.toArray().join(', ')}`);
-    }
-    terrainCacheKey = '';
-    // Recompute world transforms before the first terrain sample, then spawn
-    // over the center of the imported map instead of trusting the old flat-map Y.
-    mapRoot.updateMatrixWorld(true);
-    terrainCacheKey = '';
-    player.position.set(0, terrainHeight(0, 0), 0);
-    target.set(player.position.x, player.position.y + 1.35, player.position.z);
-    distance = 18;
-    updateCamera();
-    const status = document.querySelector('.map-status');
-    if (status) status.textContent = 'Terrain loaded';
-    console.info('Installed CC0 rolling-hill terrain.', {
-      meshCount: importedTerrainMeshes.length,
-      sourceSize: sourceSize.toArray(),
-      verticalAxis,
-      bounds: terrainSize.toArray()
-    });
-  } catch (error) {
-    const status = document.querySelector('.map-status');
-    if (status) status.textContent = `Map failed: ${error?.message || 'unknown loading error'}`;
-    console.error('Could not load the required rolling-hill map.', error);
-  }
-}
-installRollingHillMap();
+// Flat grassland is created locally; no imported terrain assets are required.
 
 const moveInput = { x: 0, y: 0 };
 const joystick = document.querySelector('.joystick');
@@ -555,7 +405,7 @@ function animate(time = 0) {
     const boundary = 360 / 2 - 10;
     const nextX = THREE.MathUtils.clamp(player.position.x + (moveX / magnitude) * speed * delta, -boundary, boundary);
     const nextZ = THREE.MathUtils.clamp(player.position.z + (moveZ / magnitude) * speed * delta, -boundary, boundary);
-    // Resolve each axis separately so the player can slide along tree trunks and rocks.
+    // Resolve each axis separately so the player can slide along tree trunks.
     if (canOccupyMapPosition(nextX, player.position.z)) player.position.x = nextX;
     if (canOccupyMapPosition(player.position.x, nextZ)) player.position.z = nextZ;
     player.rotation.y = Math.atan2(moveX, moveZ);
