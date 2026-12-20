@@ -406,55 +406,13 @@ function makeGrassPlacements(count, scaleMin, scaleMax) {
 }
 
 async function addGrassModels() {
+  // One lightweight instanced grass LOD is sufficient for this small mobile map.
+  // Do not generate thousands of procedural blade meshes when an asset is unavailable.
   try {
-    const [nearGrass, farGrass] = await Promise.all([
-      loadModel('/models/wild-grass-lod1.glb'),
-      loadModel('/models/wild-grass-lod2.glb')
-    ]);
-    buildInstancedModel(nearGrass, makeGrassPlacements(360, 0.78, 1.12), 'Wild grass LOD1');
-    buildInstancedModel(farGrass, makeGrassPlacements(620, 0.78, 1.12), 'Wild grass LOD2');
+    const grass = await loadModel('/models/wild-grass-lod2.glb');
+    buildInstancedModel(grass, makeGrassPlacements(360, 0.78, 1.12), 'Wild grass');
   } catch (error) {
-    console.warn('CC0 grass models unavailable; using lightweight procedural blades.', error);
-    const geometry = new THREE.BufferGeometry();
-    const vertices = [], uvs = [], indices = [];
-    const widths = [0.105, 0.086, 0.055, 0.026, 0];
-    const heights = [0, 0.28, 0.56, 0.82, 1];
-    for (let i = 0; i < heights.length; i++) {
-      const bend = Math.sin(heights[i] * Math.PI * 0.72) * 0.12;
-      vertices.push(-widths[i] + bend, heights[i], 0, widths[i] + bend, heights[i], 0);
-      uvs.push(0, heights[i], 1, heights[i]);
-      if (i < heights.length - 1) {
-        const k = i * 2;
-        indices.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
-      }
-    }
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-    geometry.setIndex(indices);
-    geometry.computeVertexNormals();
-    const material = new THREE.MeshStandardMaterial({ color: 0x78a94b, roughness: 0.94, side: THREE.DoubleSide });
-    const blades = new THREE.InstancedMesh(geometry, material, 6000);
-    const palette = [0x477b32, 0x5b9139, 0x6e9d42, 0x83a94d, 0x9aad56, 0x3f6c2e];
-    let count = 0;
-    for (let clump = 0; clump < 1200; clump++) {
-      const x = randomMap() * 94 - 47, z = randomMap() * 94 - 47;
-      if (Math.hypot(x, z) < 3.8) continue;
-      const baseY = terrainHeight(x, z);
-      for (let b = 0, n = 4 + Math.floor(randomMap() * 3); b < n && count < 6000; b++) {
-        const angle = randomMap() * Math.PI * 2, offset = randomMap() * 0.22;
-        grassDummy.position.set(x + Math.cos(angle) * offset, baseY, z + Math.sin(angle) * offset);
-        grassDummy.rotation.set((randomMap() - 0.5) * 0.16, angle, (randomMap() - 0.5) * 0.16);
-        const width = 0.72 + randomMap() * 0.68, height = 0.48 + randomMap() * 0.48;
-        grassDummy.scale.set(width, height, width);
-        grassDummy.updateMatrix();
-        blades.setMatrixAt(count, grassDummy.matrix);
-        blades.setColorAt(count, new THREE.Color(palette[Math.floor(randomMap() * palette.length)]));
-        count++;
-      }
-    }
-    blades.count = count;
-    blades.castShadow = blades.receiveShadow = true;
-    scene.add(blades);
+    console.warn('Wild grass model unavailable; keeping the PBR grass ground only.', error);
   }
 }
 addGrassModels();
