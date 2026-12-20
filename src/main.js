@@ -24,7 +24,7 @@ app.prepend(renderer.domElement);
 
 // The new terrain GLB uses Meshopt-compressed geometry and KTX2 textures.
 const ktx2Loader = new KTX2Loader()
-  .setTranscoderPath('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/basis/')
+  .setTranscoderPath(new URL('/basis/', document.baseURI).href)
   .detectSupport(renderer);
 
 const gltfLoader = new GLTFLoader();
@@ -372,7 +372,7 @@ async function installRollingHillMap() {
     });
   } catch (error) {
     const status = document.querySelector('.map-status');
-    if (status) status.textContent = 'Map failed to load — refresh to retry';
+    if (status) status.textContent = `Map failed: ${error?.message || 'unknown loading error'}`;
     console.error('Could not load the required rolling-hill map.', error);
   }
 }
