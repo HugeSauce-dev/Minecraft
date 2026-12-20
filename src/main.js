@@ -188,6 +188,73 @@ function createGrassTuftGeometry() {
   return geometry;
 }
 
+function createMountainRockTextures(seed) {
+  // Small procedural granite/alpine-rock maps: mottled mineral grains,
+  // weathered strata and fine fractures, generated locally for offline play.
+  const size = 512;
+  const random = seededRandom(seed);
+  const colorCanvas = document.createElement('canvas');
+  colorCanvas.width = colorCanvas.height = size;
+  const ctx = colorCanvas.getContext('2d', { alpha: false });
+  ctx.fillStyle = '#77766f';
+  ctx.fillRect(0, 0, size, size);
+  const tones = ['#89877e', '#6d6c65', '#99958a', '#5e625f', '#777d7a', '#a29b8b', '#68645e'];
+  for (let i = 0; i < 7200; i++) {
+    const x = random() * size;
+    const y = random() * size;
+    const radius = 1 + random() * 13;
+    ctx.globalAlpha = 0.08 + random() * 0.25;
+    ctx.fillStyle = tones[Math.floor(random() * tones.length)];
+    ctx.beginPath();
+    ctx.ellipse(x, y, radius * (0.45 + random()), radius * (0.3 + random() * 0.9), random() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Fine mineral grains.
+  for (let i = 0; i < 26000; i++) {
+    const x = random() * size, y = random() * size;
+    ctx.globalAlpha = 0.12 + random() * 0.3;
+    ctx.fillStyle = random() > 0.5 ? '#d0c9b8' : '#343a39';
+    const w = 0.4 + random() * 1.8;
+    ctx.fillRect(x, y, w, w * (0.5 + random() * 2));
+  }
+  // Broken, subtle sediment bands with irregular edges.
+  for (let band = 0; band < 22; band++) {
+    const y = random() * size;
+    ctx.globalAlpha = 0.035 + random() * 0.07;
+    ctx.strokeStyle = random() > 0.5 ? '#d6cdbb' : '#343a3a';
+    ctx.lineWidth = 1 + random() * 5;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    for (let x = 0; x <= size; x += 32) ctx.lineTo(x, y + Math.sin(x * 0.025 + band) * 4 + (random() - 0.5) * 7);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  const colorTexture = new THREE.CanvasTexture(colorCanvas);
+  colorTexture.colorSpace = THREE.SRGBColorSpace;
+  colorTexture.wrapS = colorTexture.wrapT = THREE.RepeatWrapping;
+  colorTexture.repeat.set(2, 1.5);
+  colorTexture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  colorTexture.generateMipmaps = true;
+
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = bumpCanvas.height = size;
+  const bumpCtx = bumpCanvas.getContext('2d', { alpha: false });
+  bumpCtx.fillStyle = '#808080';
+  bumpCtx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 18000; i++) {
+    const x = random() * size, y = random() * size;
+    const shade = Math.floor(90 + random() * 105);
+    bumpCtx.fillStyle = `rgb(${shade},${shade},${shade})`;
+    const radius = 0.5 + random() * 3;
+    bumpCtx.fillRect(x, y, radius, radius * (0.6 + random() * 1.5));
+  }
+  const bumpTexture = new THREE.CanvasTexture(bumpCanvas);
+  bumpTexture.wrapS = bumpTexture.wrapT = THREE.RepeatWrapping;
+  bumpTexture.repeat.copy(colorTexture.repeat);
+  bumpTexture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  return { colorTexture, bumpTexture };
+}
+
 function addCornerMountains(world) {
   // Two low-poly, fully 3D rocky peaks sit in opposite map corners.
   // Their broad bases extend just inside the world edge and are registered as solid obstacles.
@@ -205,6 +272,7 @@ function addCornerMountains(world) {
     const rings = 18;
     const segments = 48;
     const positions = [];
+    const uvs = [];
     const colors = [];
     const indices = [];
     const color = new THREE.Color();
@@ -231,6 +299,7 @@ function addCornerMountains(world) {
         const cliffSteps = Math.sin(t * 31 + angle * 3) * 0.75 * Math.sin(Math.PI * t);
         const y = terrainOffset + broadPeak * (0.9 + 0.1 * ridge) + rockyVariation + cliffSteps;
         positions.push(x, y, z);
+        uvs.push(segment / segments, ring / rings);
         const shade = THREE.MathUtils.clamp(0.72 + (y / spec.height) * 0.22
           + Math.sin(angle * 6 + t * 22) * 0.045, 0.56, 1.0);
         color.setRGB(0.47 * shade, 0.48 * shade, 0.46 * shade);
@@ -244,11 +313,21 @@ function addCornerMountains(world) {
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
+    const rockTextures = createMountainRockTextures(spec.seed + 44);
     const rock = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
-      color: 0xffffff, vertexColors: true, roughness: 1, metalness: 0, flatShading: true, side: THREE.DoubleSide
+      map: rockTextures.colorTexture,
+      bumpMap: rockTextures.bumpTexture,
+      bumpScale: 0.16,
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 1,
+      metalness: 0,
+      flatShading: true,
+      side: THREE.DoubleSide
     }));
     rock.name = '3D corner mountain';
     rock.position.set(spec.x, centerGroundY, spec.z);
