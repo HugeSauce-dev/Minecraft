@@ -314,8 +314,7 @@ function addGrassGroundCover(world, random) {
     color: 0xffffff,
     roughness: 1,
     metalness: 0,
-    side: THREE.DoubleSide,
-    vertexColors: true
+    side: THREE.DoubleSide
   });
   const grass = new THREE.InstancedMesh(geometry, material, count);
   grass.name = 'Mobile optimized 3D grass ground cover';
