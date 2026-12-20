@@ -269,6 +269,78 @@ function addMossGroundCover(world, terrainGeometry, random) {
   world.add(cushions);
 }
 
+
+function createGrassTuftGeometry() {
+  // Three crossed, gently curved low-poly blades form one compact instanced tuft.
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+  for (let blade = 0; blade < 3; blade++) {
+    const angle = blade * Math.PI / 3;
+    const dx = Math.cos(angle), dz = Math.sin(angle);
+    const px = -dz, pz = dx;
+    const base = positions.length / 3;
+    const height = 0.22 + (blade % 2) * 0.035;
+    const widths = [0.040, 0.031, 0.016, 0.001];
+    for (let segment = 0; segment <= 3; segment++) {
+      const t = segment / 3;
+      const bend = t * t * 0.055;
+      const centerX = dx * bend;
+      const centerZ = dz * bend;
+      const half = widths[segment];
+      const y = height * t;
+      positions.push(centerX - px * half, y, centerZ - pz * half);
+      positions.push(centerX + px * half, y, centerZ + pz * half);
+      uvs.push(0, t, 1, t);
+      if (segment < 3) {
+        const a = base + segment * 2;
+        indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function addGrassGroundCover(world, random) {
+  // One draw call for 4,200 tufts; deliberately low-poly and mobile-friendly.
+  const count = 4200;
+  const geometry = createGrassTuftGeometry();
+  const material = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 1,
+    metalness: 0,
+    side: THREE.DoubleSide,
+    vertexColors: true
+  });
+  const grass = new THREE.InstancedMesh(geometry, material, count);
+  grass.name = 'Mobile optimized 3D grass ground cover';
+  const dummy = new THREE.Object3D();
+  const palette = [0x526c36, 0x607a3d, 0x718348, 0x465f32, 0x82904d, 0x586f39];
+  for (let i = 0; i < count; i++) {
+    const x = (random() - 0.5) * (WORLD_SIZE - 14);
+    const z = (random() - 0.5) * (WORLD_SIZE - 14);
+    const heightScale = 0.48 + random() * 0.9;
+    const widthScale = 0.62 + random() * 0.72;
+    dummy.position.set(x, plainsHeight(x, z) + 0.035, z);
+    dummy.scale.set(widthScale, heightScale, widthScale);
+    dummy.rotation.set(0, random() * Math.PI * 2, 0);
+    dummy.updateMatrix();
+    grass.setMatrixAt(i, dummy.matrix);
+    const tint = new THREE.Color(palette[Math.floor(random() * palette.length)]);
+    tint.multiplyScalar(0.78 + random() * 0.38);
+    grass.setColorAt(i, tint);
+  }
+  grass.instanceMatrix.needsUpdate = true;
+  if (grass.instanceColor) grass.instanceColor.needsUpdate = true;
+  grass.frustumCulled = true;
+  world.add(grass);
+}
+
 async function loadPlainsBiome() {
   const status = document.querySelector('.map-status');
   try {
@@ -321,6 +393,7 @@ async function loadPlainsBiome() {
     });
     const ground = new THREE.Mesh(terrainGeometry, terrainMaterial);
     addMossGroundCover(world, terrainGeometry, random);
+    addGrassGroundCover(world, random);
     ground.name = 'Walkable Plains Terrain Surface';
     ground.receiveShadow = true;
     world.add(ground);
@@ -442,7 +515,7 @@ async function loadPlainsBiome() {
     player.position.set(safeSpawn.x, spawnY + 0.18, safeSpawn.z);
     player.visible = true;
     target.set(player.position.x, player.position.y + 1.35, player.position.z);
-    if (status) status.textContent = 'Plains biome ready · bare soil terrain';
+    if (status) status.textContent = 'Plains biome ready · grass and moss ground cover';
     updateCamera();
   } catch (error) {
     console.error('Plains biome detail generation failed:', error);
