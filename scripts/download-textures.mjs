@@ -92,10 +92,15 @@ const modelAssets = [
     name: 'weathered-rock.glb',
     url: 'https://mint.gg/examples/library-imports/weathered-boulder.glb'
   },
+  {
+    name: 'rolling-hill.glb',
+    url: 'https://www.innerscene.com/api/library/rolling-hill-a32dcfff/download',
+    required: true
+  },
 ];
 const modelRoot = join(process.cwd(), 'public', 'models');
 await mkdir(modelRoot, { recursive: true });
-// Remove any stale copy left by older builds; Innerscene's endpoint is not used.
+// Keep the required CC0 rolling-hill terrain in the production asset bundle.
 await rm(join(modelRoot, 'desert-boulder-set.glb'), { force: true });
 // Remove the redundant high-detail grass model from previous builds.
 await rm(join(modelRoot, 'wild-grass-lod1.glb'), { force: true });
@@ -117,6 +122,7 @@ for (const asset of modelAssets) {
     console.log(`Installed model ${asset.name} (${bytes.length} bytes)`);
   } catch (error) {
     await rm(staging, { force: true });
+    if (asset.required) throw new Error(`Required terrain model ${asset.name} could not be downloaded: ${error.message}`);
     console.warn(`Could not download model ${asset.name}: ${error.message}. Runtime fallback remains enabled.`);
   }
 }
