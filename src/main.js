@@ -346,12 +346,13 @@ function buildInstancedModel(modelScene, placements, label, options = {}) {
     const tuneMaterial = (source) => {
       const material = source.clone();
       if (options.rockSurface) {
-        // Some source GLBs have white/neutral materials with no usable albedo.
-        // Apply a stone-gray base tint so the meshes cannot render as pure white;
-        // any supplied rock texture still provides its surface variation.
-        if (material.color) material.color.multiply(new THREE.Color(0x77736d));
-        else material.color = new THREE.Color(0x77736d);
-        material.roughness = Math.max(material.roughness ?? 0, 0.92);
+        // Preserve authored albedo textures and material-region colors. Only
+        // neutral untextured white materials receive a natural stone-gray tint.
+        if (!material.map && material.color &&
+            material.color.r > 0.92 && material.color.g > 0.92 && material.color.b > 0.92) {
+          material.color.set(0x77736d);
+        }
+        material.roughness = Math.max(material.roughness ?? 0, 0.9);
         material.metalness = 0;
         material.envMapIntensity = 0.2;
         if (material.emissive) material.emissive.set(0x000000);
@@ -460,11 +461,10 @@ addGrassModels();
 
 // Scatter several distinct CC0 boulder and rock-pile meshes. Their ground-level pivots keep them seated.
 const rockAssets = [
-  { url: '/models/boulder-small.glb', count: 22, min: 0.85, max: 1.25 },
-  { url: '/models/boulder-medium.glb', count: 18, min: 0.62, max: 0.92 },
-  { url: '/models/boulder-large.glb', count: 10, min: 0.48, max: 0.72 },
-  { url: '/models/mossy-boulder.glb', count: 12, min: 0.62, max: 0.92 },
-  { url: '/models/rock-pile.glb', count: 12, min: 0.68, max: 0.98 }
+  // Photo-textured weathered stone for individual scattered rocks.
+  { url: '/models/weathered-rock.glb', count: 34, min: 0.72, max: 1.12, targetSize: 0.82 },
+  // A hand-built cluster of ten sandstone boulders for larger natural formations.
+  { url: '/models/desert-boulder-set.glb', count: 7, min: 0.78, max: 1.08, targetSize: 1.8 }
 ];
 function addProceduralRockFallback(placements) {
   if (!placements.length) return;
@@ -498,11 +498,11 @@ async function addRockModels() {
       if (Math.hypot(x, z) < 5) continue;
       const scale = asset.min + randomMap() * (asset.max - asset.min);
       placements.push({ x, y: terrainHeight(x, z), z, scale, yaw: randomMap() * Math.PI * 2 });
-      mapObstacles.push({ x, z, radius: 0.9 * scale + 0.12 });
+      mapObstacles.push({ x, z, radius: asset.targetSize * scale * 0.42 + 0.12 });
     }
     try {
       const model = await loadModel(asset.url);
-      buildInstancedModel(model, placements, asset.url.split('/').pop(), { normalizeTo: 1.8, rockSurface: true });
+      buildInstancedModel(model, placements, asset.url.split('/').pop(), { normalizeTo: asset.targetSize, rockSurface: true });
     } catch (error) {
       console.warn(`Could not load ${asset.url}; using procedural rock fallback.`, error);
       addProceduralRockFallback(placements);
