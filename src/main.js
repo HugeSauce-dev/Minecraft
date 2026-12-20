@@ -8,8 +8,49 @@ const WORLD_PROP_LIMIT = WORLD_HALF_SIZE - 10;
 
 const app = document.querySelector('#app');
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xb9d8ed);
-scene.fog = new THREE.Fog(0xb9d8ed, 380, 720);
+scene.background = new THREE.Color(0x9bbbd4);
+scene.fog = new THREE.Fog(0x9bbbd4, 380, 720);
+
+// Lightweight procedural sky dome with a blue zenith, bright horizon and soft sun glow.
+const skyMaterial = new THREE.ShaderMaterial({
+  side: THREE.BackSide,
+  depthWrite: false,
+  uniforms: {
+    sunDirection: { value: new THREE.Vector3(-0.42, 0.72, 0.38).normalize() }
+  },
+  vertexShader: `
+    varying vec3 vSkyDirection;
+    void main() {
+      vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+      vSkyDirection = normalize(worldPosition.xyz - cameraPosition);
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform vec3 sunDirection;
+    varying vec3 vSkyDirection;
+    void main() {
+      vec3 direction = normalize(vSkyDirection);
+      float height = clamp(direction.y * 0.5 + 0.5, 0.0, 1.0);
+      vec3 horizon = vec3(0.78, 0.83, 0.84);
+      vec3 zenith = vec3(0.12, 0.34, 0.58);
+      vec3 sky = mix(horizon, zenith, pow(height, 0.72));
+      float sunDot = max(dot(direction, normalize(sunDirection)), 0.0);
+      float glow = pow(sunDot, 9.0) * 0.30 + pow(sunDot, 48.0) * 0.48;
+      float disc = smoothstep(0.99925, 0.99975, sunDot);
+      sky = mix(sky, vec3(1.0, 0.88, 0.66), glow);
+      sky = mix(sky, vec3(1.0, 0.96, 0.83), disc);
+      gl_FragColor = vec4(sky, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }
+  `
+});
+const skyDome = new THREE.Mesh(new THREE.SphereGeometry(700, 32, 20), skyMaterial);
+skyDome.name = 'Procedural blue daytime sky';
+skyDome.frustumCulled = false;
+skyDome.renderOrder = -1000;
+scene.add(skyDome);
 
 const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 800);
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'low-power' });
