@@ -60,6 +60,38 @@ function terrainHeight(x, z) {
   return hits.length && Number.isFinite(hits[0].point.y) ? hits[0].point.y : null;
 }
 
+async function loadPhotorealisticGroundMaps(material) {
+  // Poly Haven Grass Ground (CC0), 1K maps. Keep the local procedural texture
+  // as an immediate/offline fallback while the scanned PBR maps load.
+  const loader = new THREE.TextureLoader();
+  const maps = [
+    ['map', 'https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/grass_ground/grass_ground_diff_1k.jpg'],
+    ['normalMap', 'https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/grass_ground/grass_ground_nor_gl_1k.jpg'],
+    ['roughnessMap', 'https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/grass_ground/grass_ground_rough_1k.jpg']
+  ];
+  const loaded = await Promise.allSettled(maps.map(async ([kind, url]) => {
+    const texture = await loader.loadAsync(url);
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(144, 144);
+    texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    texture.generateMipmaps = true;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    if (kind === 'map') texture.colorSpace = THREE.SRGBColorSpace;
+    material[kind] = texture;
+    return texture;
+  }));
+  const failures = loaded.filter(result => result.status === 'rejected');
+  if (failures.length) {
+    console.warn('Some scanned ground PBR maps did not load; procedural fallback remains active.', failures);
+    return false;
+  }
+  material.bumpMap = null;
+  material.normalScale.set(0.8, 0.8);
+  material.roughness = 1;
+  material.needsUpdate = true;
+  return true;
+}
+
 function seededRandom(seed) {
   let value = seed >>> 0;
   return () => {
@@ -171,6 +203,12 @@ async function loadPlainsBiome() {
       map: groundTexture, bumpMap: groundTexture, bumpScale: 0.075, vertexColors: true, roughness: 1, metalness: 0,
       side: THREE.DoubleSide
     });
+    loadPhotorealisticGroundMaps(terrainMaterial).then((loaded) => {
+      if (loaded) {
+        const mapStatus = document.querySelector('.map-status');
+        if (mapStatus) mapStatus.textContent = 'Plains biome ready · scanned PBR ground';
+      }
+    }).catch((error) => console.warn('Scanned ground maps unavailable; using local fallback.', error));
     const ground = new THREE.Mesh(terrainGeometry, terrainMaterial);
     ground.name = 'Walkable Plains Terrain Surface';
     ground.receiveShadow = true;
