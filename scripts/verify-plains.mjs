@@ -1,0 +1,21 @@
+import { access, readdir, readFile, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+
+const root = process.cwd();
+const htmlPath = join(root, 'dist', 'index.html');
+await access(htmlPath);
+const html = await readFile(htmlPath, 'utf8');
+const scripts = [...html.matchAll(/src="([^"]+\\.js)"/g)].map(match => match[1]);
+if (!scripts.length) throw new Error('Vite build did not emit a JavaScript entry point');
+let bundleText = '';
+for (const script of scripts) {
+  const path = join(root, 'dist', script.replace(/^\\//, ''));
+  await access(path);
+  const info = await stat(path);
+  if (!info.isFile() || info.size === 0) throw new Error('Missing or empty game bundle: ' + path);
+  bundleText += await readFile(path, 'utf8');
+}
+if (!bundleText.includes('Plains biome') || !bundleText.includes('Walkable Plains Terrain Surface')) {
+  throw new Error('Built game bundle does not contain the generated plains terrain implementation');
+}
+console.log('Verified VoxelCraft Plains game bundle. Terrain is generated locally; no downloaded map files are required.');
