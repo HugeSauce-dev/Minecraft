@@ -14,7 +14,7 @@ let worldRoot = null;
 const app = document.querySelector('#app');
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9bbbd4);
-scene.fog = new THREE.Fog(0x9bbbd4, 380, 720);
+scene.fog = new THREE.Fog(0x9bbbd4, 170, 360);
 
 // Lightweight procedural sky dome with a blue zenith, bright horizon and soft sun glow.
 const skyMaterial = new THREE.ShaderMaterial({
@@ -57,7 +57,7 @@ skyDome.frustumCulled = false;
 skyDome.renderOrder = -1000;
 scene.add(skyDome);
 
-const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 800);
+const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 1200);
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'low-power' });
 // Cap internal resolution to avoid excessive fill-rate and memory use on phones.
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
@@ -483,151 +483,179 @@ function voxelTerrainHeight(x, z) {
   return Math.floor(2 + broad);
 }
 
-function loadVoxelWorld(seed = worldSeed, worldName = activeWorldName) {
-  const status = document.querySelector('.map-status');
-  try {
-    worldSeed = Number.isFinite(seed) ? (seed >>> 0) : 20261220;
-    activeWorldName = (worldName || 'New World').trim().slice(0, 28) || 'New World';
-    if (worldRoot) scene.remove(worldRoot);
-    terrainMeshes.length = 0;
-    mapObstacles.length = 0;
-    terrainBounds = null;
-    mapReady = false;
-    player.visible = false;
-    if (status) status.textContent = 'Generating voxel terrain…';
-    const world = new THREE.Group();
-    world.name = `Minecraft-style voxel world • ${activeWorldName} • seed ${worldSeed}`;
-    worldRoot = world;
-    const random = seededRandom(worldSeed);
-    const chunkSize = 32;
-    const half = WORLD_HALF_SIZE;
-    const minY = -5;
-    const positions = [];
-    const colors = [];
-    const addFace = (p, c, color) => {
-      const base = p.length / 3;
-      for (const v of color) c.push(v[0], v[1], v[2]);
-      for (const v of p) positions.push(v[0], v[1], v[2]);
-      // Each face is independent, preserving crisp block edges and flat normals.
-      return base;
-    };
-    const makeChunk = (cx, cz) => {
-      const pos = [], col = [], idx = [];
-      const quad = (verts, rgb) => {
-        const base = pos.length / 3;
-        for (const v of verts) { pos.push(v[0], v[1], v[2]); col.push(rgb[0], rgb[1], rgb[2]); }
-        idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
-      };
-      const x0 = -half + cx * chunkSize;
-      const z0 = -half + cz * chunkSize;
-      const x1 = Math.min(half, x0 + chunkSize);
-      const z1 = Math.min(half, z0 + chunkSize);
-      for (let z = z0; z < z1; z++) {
-        for (let x = x0; x < x1; x++) {
-          const h = voxelTerrainHeight(x + 0.5, z + 0.5);
-          const top = h + 1;
-          const green = 0.30 + random() * 0.08;
-          const topColor = [green * (0.91 + random() * 0.16), 0.43 + random() * 0.12, 0.19 + random() * 0.06];
-          quad([[x,top,z],[x,top,z+1],[x+1,top,z+1],[x+1,top,z]], topColor);
-          const sides = [
-            { nx:x, nz:z-1, v:[[x,top,z],[x+1,top,z],[x+1,minY,z],[x,minY,z]] },
-            { nx:x+1, nz:z, v:[[x+1,top,z],[x+1,top,z+1],[x+1,minY,z+1],[x+1,minY,z]] },
-            { nx:x, nz:z+1, v:[[x+1,top,z+1],[x,top,z+1],[x,minY,z+1],[x+1,minY,z+1]] },
-            { nx:x-1, nz:z, v:[[x,top,z+1],[x,top,z],[x,minY,z],[x,minY,z+1]] }
-          ];
-          for (const side of sides) {
-            const neighbor = (side.nx < -half || side.nx >= half || side.nz < -half || side.nz >= half)
-              ? minY : voxelTerrainHeight(side.nx + 0.5, side.nz + 0.5) + 1;
-            if (neighbor >= top) continue;
-            const wall = side.v.map((v, i) => i >= 2 ? [v[0], Math.max(minY, neighbor), v[2]] : v);
-            const dirt = 0.28 + random() * 0.035;
-            quad(wall, [dirt, 0.20 + random() * 0.035, 0.105]);
-          }
-        }
-      }
-      const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      geometry.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-      geometry.setIndex(idx);
-      geometry.computeVertexNormals();
-      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
-        vertexColors: true, roughness: 1, metalness: 0, flatShading: true, side: THREE.DoubleSide
-      }));
-      mesh.name = `Voxel terrain chunk ${cx},${cz}`;
-      mesh.frustumCulled = true;
-      world.add(mesh);
-      terrainMeshes.push(mesh);
-    };
-    const chunkCount = Math.ceil(WORLD_SIZE / chunkSize);
-    for (let cz = 0; cz < chunkCount; cz++) {
-      for (let cx = 0; cx < chunkCount; cx++) makeChunk(cx, cz);
-    }
-    scene.add(world);
-    terrainBounds = new THREE.Box3().setFromObject(world);
-    if (terrainBounds.isEmpty() || terrainMeshes.length !== chunkCount * chunkCount) {
-      throw new Error('Voxel chunk generation failed validation');
-    }
-    mapReady = true;
+const VOXEL_CHUNK_SIZE = 16;
+const VOXEL_RENDER_RADIUS = 2;
+const VOXEL_KEEP_RADIUS = 3;
+const voxelChunks = new Map();
+const voxelChunkQueue = [];
+let lastChunkUpdate = 0;
 
-    // Build simple block trees and stones with instancing to keep draw calls low on phones.
-    const cube = new THREE.BoxGeometry(1, 1, 1);
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x76502e, roughness: 1, flatShading: true });
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0x477b38, roughness: 1, flatShading: true });
-    const trunkCount = 48;
-    const trunks = new THREE.InstancedMesh(cube, trunkMat, trunkCount);
-    const leaves = new THREE.InstancedMesh(cube, leafMat, trunkCount * 5);
-    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x85877f, roughness: 1, flatShading: true });
-    const stones = new THREE.InstancedMesh(cube, stoneMat, 110);
-    const dummy = new THREE.Object3D();
-    let leafIndex = 0;
-    let treeIndex = 0;
-    for (let i = 0; i < trunkCount; i++) {
-      const x = Math.floor((random() - 0.5) * (WORLD_SIZE - 28));
-      const z = Math.floor((random() - 0.5) * (WORLD_SIZE - 28));
-      if (Math.hypot(x, z) < 13) continue;
-      const y = voxelTerrainHeight(x + 0.5, z + 0.5) + 1;
-      const height = 3 + Math.floor(random() * 2);
-      dummy.position.set(x + 0.5, y + height / 2, z + 0.5);
-      dummy.scale.set(0.85, height, 0.85); dummy.updateMatrix(); trunks.setMatrixAt(treeIndex++, dummy.matrix);
-      const crown = [[0,0,0],[1,0,0],[-1,0,0],[0,0,1],[0,0,-1]];
-      for (const [ox, oy, oz] of crown) {
-        dummy.position.set(x + 0.5 + ox, y + height + oy, z + 0.5 + oz);
-        dummy.scale.set(1.35, 1.25, 1.35); dummy.updateMatrix();
-        leaves.setMatrixAt(leafIndex++, dummy.matrix);
-      }
-      mapObstacles.push({ x:x + 0.5, z:z + 0.5, radius:0.85 });
-    }
-    leaves.count = leafIndex;
-    trunks.count = treeIndex;
-    trunks.instanceMatrix.needsUpdate = true;
-    leaves.instanceMatrix.needsUpdate = true;
-    for (let i = 0; i < 110; i++) {
-      const x = Math.floor((random() - 0.5) * (WORLD_SIZE - 12));
-      const z = Math.floor((random() - 0.5) * (WORLD_SIZE - 12));
-      const y = voxelTerrainHeight(x + 0.5, z + 0.5) + 1;
-      const scale = 0.35 + random() * 0.45;
-      dummy.position.set(x + 0.5, y + scale / 2, z + 0.5);
-      dummy.scale.set(scale, scale, scale); dummy.rotation.y = Math.floor(random() * 4) * Math.PI / 2;
-      dummy.updateMatrix(); stones.setMatrixAt(i, dummy.matrix);
-    }
-    stones.instanceMatrix.needsUpdate = true;
-    world.add(trunks, leaves, stones);
+function voxelChunkKey(cx, cz) { return cx + ',' + cz; }
+function voxelChunkRandom(cx, cz) {
+  const mixed = (worldSeed ^ Math.imul(cx, 73856093) ^ Math.imul(cz, 19349663)) >>> 0;
+  return seededRandom(mixed);
+}
 
-    const spawnY = terrainHeight(0.5, 0.5);
-    if (!Number.isFinite(spawnY)) throw new Error('Could not find a safe spawn on generated voxel terrain');
-    player.position.set(0.5, spawnY - 0.025, 0.5);
-    player.visible = true;
-    target.set(player.position.x, player.position.y + 1.35, player.position.z);
-    const worldTitle = document.querySelector('.world-title');
-    if (worldTitle) worldTitle.textContent = activeWorldName;
-    if (status) status.textContent = `World ready · seed ${worldSeed} · ${terrainMeshes.length} chunks`;
-    updateCamera();
-  } catch (error) {
-    console.error('Voxel world generation failed:', error);
-    if (status) status.textContent = mapReady
-      ? 'World playable · some details failed to load'
-      : 'World failed: ' + (error?.message || 'unknown generation error');
+function buildVoxelChunk(cx, cz) {
+  const key = voxelChunkKey(cx, cz);
+  if (voxelChunks.has(key) || !worldRoot) return;
+  const size = VOXEL_CHUNK_SIZE;
+  const x0 = cx * size, z0 = cz * size;
+  const minY = -12;
+  const random = voxelChunkRandom(cx, cz);
+  const pos = [], col = [], idx = [];
+  const quad = (verts, rgb) => {
+    const base = pos.length / 3;
+    for (const v of verts) { pos.push(v[0], v[1], v[2]); col.push(rgb[0], rgb[1], rgb[2]); }
+    idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
+  for (let z = z0; z < z0 + size; z++) {
+    for (let x = x0; x < x0 + size; x++) {
+      const h = voxelTerrainHeight(x + 0.5, z + 0.5);
+      const top = h + 1;
+      const green = 0.29 + random() * 0.07;
+      quad([[x,top,z],[x,top,z+1],[x+1,top,z+1],[x+1,top,z]],
+        [green * (0.9 + random() * 0.18), 0.42 + random() * 0.12, 0.18 + random() * 0.06]);
+      const sides = [
+        { nx:x, nz:z-1, v:[[x,top,z],[x+1,top,z],[x+1,minY,z],[x,minY,z]] },
+        { nx:x+1, nz:z, v:[[x+1,top,z],[x+1,top,z+1],[x+1,minY,z+1],[x+1,minY,z]] },
+        { nx:x, nz:z+1, v:[[x+1,top,z+1],[x,top,z+1],[x,minY,z+1],[x+1,minY,z+1]] },
+        { nx:x-1, nz:z, v:[[x,top,z+1],[x,top,z],[x,minY,z],[x,minY,z+1]] }
+      ];
+      for (const side of sides) {
+        const neighbor = voxelTerrainHeight(side.nx + 0.5, side.nz + 0.5) + 1;
+        if (neighbor >= top) continue;
+        const wall = side.v.map((v, i) => i >= 2 ? [v[0], Math.max(minY, neighbor), v[2]] : v);
+        quad(wall, [0.27 + random() * 0.035, 0.19 + random() * 0.03, 0.105]);
+      }
+    }
   }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geometry.setIndex(idx);
+  geometry.computeVertexNormals();
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+    vertexColors:true, roughness:1, metalness:0, flatShading:true, side:THREE.DoubleSide
+  }));
+  mesh.name = 'Voxel terrain chunk ' + key;
+  worldRoot.add(mesh);
+  terrainMeshes.push(mesh);
+
+  // Deterministic block trees and stones are generated per chunk.
+  const cube = new THREE.BoxGeometry(1, 1, 1);
+  const trunkMat = new THREE.MeshStandardMaterial({ color:0x76502e, roughness:1, flatShading:true });
+  const leafMat = new THREE.MeshStandardMaterial({ color:0x477b38, roughness:1, flatShading:true });
+  const stoneMat = new THREE.MeshStandardMaterial({ color:0x85877f, roughness:1, flatShading:true });
+  const trunks = new THREE.InstancedMesh(cube, trunkMat, 3);
+  const leaves = new THREE.InstancedMesh(cube, leafMat, 15);
+  const stones = new THREE.InstancedMesh(cube, stoneMat, 8);
+  const dummy = new THREE.Object3D();
+  let treeCount = 0, leafCount = 0, stoneCount = 0;
+  for (let i=0;i<3;i++) {
+    const x = x0 + 1 + Math.floor(random() * (size - 2));
+    const z = z0 + 1 + Math.floor(random() * (size - 2));
+    if (Math.hypot(x + 0.5, z + 0.5) < 10) continue;
+    const y = voxelTerrainHeight(x + 0.5, z + 0.5) + 1;
+    const height = 3 + Math.floor(random() * 2);
+    dummy.position.set(x+0.5,y+height/2,z+0.5); dummy.scale.set(0.8,height,0.8); dummy.updateMatrix();
+    trunks.setMatrixAt(treeCount++,dummy.matrix);
+    for (const [ox,oy,oz] of [[0,0,0],[1,0,0],[-1,0,0],[0,0,1],[0,0,-1]]) {
+      dummy.position.set(x+0.5+ox,y+height+oy,z+0.5+oz);
+      dummy.scale.set(1.3,1.2,1.3); dummy.updateMatrix(); leaves.setMatrixAt(leafCount++,dummy.matrix);
+    }
+    mapObstacles.push({x:x+0.5,z:z+0.5,radius:0.72,key});
+  }
+  trunks.count=treeCount; leaves.count=leafCount;
+  trunks.instanceMatrix.needsUpdate=true; leaves.instanceMatrix.needsUpdate=true;
+  for(let i=0;i<8;i++) {
+    const x=x0+Math.floor(random()*size), z=z0+Math.floor(random()*size);
+    const y=voxelTerrainHeight(x+0.5,z+0.5)+1, scale=0.3+random()*0.4;
+    dummy.position.set(x+0.5,y+scale/2,z+0.5); dummy.scale.set(scale,scale,scale);
+    dummy.rotation.set(0,Math.floor(random()*4)*Math.PI/2,0); dummy.updateMatrix();
+    stones.setMatrixAt(stoneCount++,dummy.matrix);
+  }
+  stones.count=stoneCount; stones.instanceMatrix.needsUpdate=true;
+  worldRoot.add(trunks,leaves,stones);
+  voxelChunks.set(key,{cx,cz,meshes:[mesh,trunks,leaves,stones]});
+  terrainBounds = terrainBounds || new THREE.Box3();
+  terrainBounds.expandByObject(mesh);
+}
+
+function updateVoxelChunks(force = false) {
+  if (!worldRoot || !player) return;
+  const cx = Math.floor(player.position.x / VOXEL_CHUNK_SIZE);
+  const cz = Math.floor(player.position.z / VOXEL_CHUNK_SIZE);
+  const wanted = new Set();
+  for(let dz=-VOXEL_RENDER_RADIUS;dz<=VOXEL_RENDER_RADIUS;dz++) {
+    for(let dx=-VOXEL_RENDER_RADIUS;dx<=VOXEL_RENDER_RADIUS;dx++) {
+      const key=voxelChunkKey(cx+dx,cz+dz);
+      wanted.add(key);
+      if(!voxelChunks.has(key) && !voxelChunkQueue.some(item=>item.key===key)) {
+        voxelChunkQueue.push({cx:cx+dx,cz:cz+dz,key});
+      }
+    }
+  }
+  for(const [key,chunk] of voxelChunks) {
+    if(Math.abs(chunk.cx-cx)>VOXEL_KEEP_RADIUS || Math.abs(chunk.cz-cz)>VOXEL_KEEP_RADIUS) {
+      for(const mesh of chunk.meshes) {
+        worldRoot.remove(mesh);
+        if(mesh.geometry && mesh.geometry !== undefined) mesh.geometry.dispose();
+        if(mesh.material && mesh.material.dispose) mesh.material.dispose();
+        const terrainIndex=terrainMeshes.indexOf(mesh);
+        if(terrainIndex>=0) terrainMeshes.splice(terrainIndex,1);
+      }
+      for(let i=mapObstacles.length-1;i>=0;i--) if(mapObstacles[i].key===key) mapObstacles.splice(i,1);
+      voxelChunks.delete(key);
+    }
+  }
+  // Generate only one new chunk per frame to avoid blocking mobile browsers.
+  if(voxelChunkQueue.length) {
+    voxelChunkQueue.sort((a,b)=>Math.max(Math.abs(a.cx-cx),Math.abs(a.cz-cz))-Math.max(Math.abs(b.cx-cx),Math.abs(b.cz-cz)));
+    const next=voxelChunkQueue.shift();
+    if(!voxelChunks.has(next.key)) buildVoxelChunk(next.cx,next.cz);
+  }
+  if(terrainMeshes.length) {
+    terrainBounds = new THREE.Box3();
+    for(const mesh of terrainMeshes) terrainBounds.expandByObject(mesh);
+  }
+  if(!mapReady && voxelChunks.has(voxelChunkKey(0,0))) {
+    mapReady=true;
+    player.visible=true;
+    const worldTitle=document.querySelector('.world-title');
+    if(worldTitle) worldTitle.textContent=activeWorldName;
+    const status=document.querySelector('.map-status');
+    if(status) status.textContent='World ready · seed '+worldSeed+' · nearby chunks loading';
+  }
+}
+
+function loadVoxelWorld(seed = worldSeed, worldName = activeWorldName) {
+  const status=document.querySelector('.map-status');
+  worldSeed=Number.isFinite(seed)?(seed>>>0):20261220;
+  activeWorldName=(worldName||'New World').trim().slice(0,28)||'New World';
+  if(worldRoot) {
+    scene.remove(worldRoot);
+    for(const chunk of voxelChunks.values()) for(const mesh of chunk.meshes) {
+      mesh.geometry?.dispose();
+      if(mesh.material?.dispose) mesh.material.dispose();
+    }
+  }
+  worldRoot=new THREE.Group();
+  worldRoot.name='Infinite seeded Minecraft-style voxel world · '+activeWorldName;
+  scene.add(worldRoot);
+  voxelChunks.clear();
+  voxelChunkQueue.length=0;
+  terrainMeshes.length=0;
+  mapObstacles.length=0;
+  terrainBounds=null;
+  mapReady=false;
+  player.visible=false;
+  player.position.set(0.5,voxelTerrainHeight(0.5,0.5),0.5);
+  target.set(player.position.x,player.position.y+1.35,player.position.z);
+  const title=document.querySelector('.world-title');
+  if(title) title.textContent=activeWorldName;
+  if(status) status.textContent='Generating spawn chunks…';
+  updateVoxelChunks(true);
 }
 
 // Detailed, mobile-optimized human character with layered outdoor clothing and equipment.
@@ -1023,10 +1051,8 @@ function animate(time = 0) {
     const moveZ = rightZ * moveInput.x + forwardZ * -moveInput.y;
     const magnitude = Math.hypot(moveX, moveZ) || 1;
     const speed = 4.4 * Math.min(1, moveLength);
-    const boundaryX = terrainBounds ? Math.max(0, Math.min(Math.abs(terrainBounds.min.x), Math.abs(terrainBounds.max.x)) - 10) : WORLD_PROP_LIMIT;
-    const boundaryZ = terrainBounds ? Math.max(0, Math.min(Math.abs(terrainBounds.min.z), Math.abs(terrainBounds.max.z)) - 10) : WORLD_PROP_LIMIT;
-    const nextX = THREE.MathUtils.clamp(player.position.x + (moveX / magnitude) * speed * delta, -boundaryX, boundaryX);
-    const nextZ = THREE.MathUtils.clamp(player.position.z + (moveZ / magnitude) * speed * delta, -boundaryZ, boundaryZ);
+    const nextX = player.position.x + (moveX / magnitude) * speed * delta;
+    const nextZ = player.position.z + (moveZ / magnitude) * speed * delta;
     if (canOccupyMapPosition(nextX, player.position.z)) player.position.x = nextX;
     if (canOccupyMapPosition(player.position.x, nextZ)) player.position.z = nextZ;
     desiredFacing = Math.atan2(moveX, moveZ);
@@ -1036,6 +1062,7 @@ function animate(time = 0) {
   player.rotation.y += turnDelta * (1 - Math.exp(-12 * delta));
 
   if (mapReady) {
+    updateVoxelChunks();
     const groundY = terrainHeight(player.position.x, player.position.z);
     if (Number.isFinite(groundY)) {
       // Tiny gait bounce and idle breathing are layered over terrain-following feet.
