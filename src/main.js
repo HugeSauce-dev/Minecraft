@@ -153,7 +153,7 @@ function createPlainsGroundTexture() {
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(16, 16);
+  texture.repeat.set(144, 144);
   texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   texture.generateMipmaps = true;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
@@ -181,7 +181,7 @@ async function loadPlainsBiome() {
         const y = plainsHeight(x, z);
         positions.push(x, y, z);
         // Explicit UVs are essential: without them Three.js cannot sample the PBR ground maps.
-        uvs.push((ix / segments) * 144, (iz / segments) * 144);
+        uvs.push(ix / segments, iz / segments);
         const variation = Math.sin(x * 0.11) * Math.cos(z * 0.09) * 0.025
           + Math.sin((x + z) * 0.19) * 0.012;
         const shade = THREE.MathUtils.clamp(0.985 + variation * 0.35 - Math.max(0, y - 3.0) * 0.003, 0.94, 1.0);
