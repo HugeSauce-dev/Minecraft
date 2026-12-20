@@ -148,6 +148,10 @@ async function loadHighlandTrail() {
       throw new Error('Walkable terrain has invalid or undersized world bounds: ' + terrainSize.toArray().join(', '));
     }
 
+    // Enable ray queries now that the terrain meshes and bounds are ready.
+    // Player movement remains gated until a safe spawn is selected below.
+    mapReady = true;
+
     // Search outward from the true terrain center. This avoids assuming that
     // the GLB origin or the center of the map is a valid walkable spawn.
     const spawnCandidates = [];
