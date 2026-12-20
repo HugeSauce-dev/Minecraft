@@ -482,7 +482,14 @@ const VOXEL_RENDER_RADIUS = 2;
 const VOXEL_KEEP_RADIUS = 3;
 const voxelChunks = new Map();
 const voxelChunkQueue = [];
-let lastChunkUpdate = 0;
+let lastChunkCenterKey = '';
+const voxelTerrainMaterial = new THREE.MeshStandardMaterial({
+  vertexColors:true, roughness:1, metalness:0, flatShading:true, side:THREE.DoubleSide
+});
+const voxelBlockGeometry = new THREE.BoxGeometry(1,1,1);
+const voxelTrunkMaterial = new THREE.MeshStandardMaterial({color:0x76502e,roughness:1,flatShading:true});
+const voxelLeafMaterial = new THREE.MeshStandardMaterial({color:0x477b38,roughness:1,flatShading:true});
+const voxelStoneMaterial = new THREE.MeshStandardMaterial({color:0x85877f,roughness:1,flatShading:true});
 
 function voxelChunkKey(cx, cz) { return cx + ',' + cz; }
 function voxelChunkRandom(cx, cz) {
@@ -529,21 +536,15 @@ function buildVoxelChunk(cx, cz) {
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   geometry.setIndex(idx);
   geometry.computeVertexNormals();
-  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
-    vertexColors:true, roughness:1, metalness:0, flatShading:true, side:THREE.DoubleSide
-  }));
+  const mesh = new THREE.Mesh(geometry, voxelTerrainMaterial);
   mesh.name = 'Voxel terrain chunk ' + key;
   worldRoot.add(mesh);
   terrainMeshes.push(mesh);
 
   // Deterministic block trees and stones are generated per chunk.
-  const cube = new THREE.BoxGeometry(1, 1, 1);
-  const trunkMat = new THREE.MeshStandardMaterial({ color:0x76502e, roughness:1, flatShading:true });
-  const leafMat = new THREE.MeshStandardMaterial({ color:0x477b38, roughness:1, flatShading:true });
-  const stoneMat = new THREE.MeshStandardMaterial({ color:0x85877f, roughness:1, flatShading:true });
-  const trunks = new THREE.InstancedMesh(cube, trunkMat, 3);
-  const leaves = new THREE.InstancedMesh(cube, leafMat, 15);
-  const stones = new THREE.InstancedMesh(cube, stoneMat, 8);
+  const trunks = new THREE.InstancedMesh(voxelBlockGeometry, voxelTrunkMaterial, 3);
+  const leaves = new THREE.InstancedMesh(voxelBlockGeometry, voxelLeafMaterial, 15);
+  const stones = new THREE.InstancedMesh(voxelBlockGeometry, voxelStoneMaterial, 8);
   const dummy = new THREE.Object3D();
   let treeCount = 0, leafCount = 0, stoneCount = 0;
   for (let i=0;i<3;i++) {
@@ -576,69 +577,79 @@ function buildVoxelChunk(cx, cz) {
   terrainBounds.expandByObject(mesh);
 }
 
-function updateVoxelChunks(force = false) {
+function updateVoxelChunks() {
   if (!worldRoot || !player) return;
   const cx = Math.floor(player.position.x / VOXEL_CHUNK_SIZE);
   const cz = Math.floor(player.position.z / VOXEL_CHUNK_SIZE);
-  voxelChunkQueue.splice(0, voxelChunkQueue.length, ...voxelChunkQueue.filter(item =>
-    Math.abs(item.cx-cx)<=VOXEL_KEEP_RADIUS && Math.abs(item.cz-cz)<=VOXEL_KEEP_RADIUS));
-  for(let dz=-VOXEL_RENDER_RADIUS;dz<=VOXEL_RENDER_RADIUS;dz++) {
-    for(let dx=-VOXEL_RENDER_RADIUS;dx<=VOXEL_RENDER_RADIUS;dx++) {
-      const key=voxelChunkKey(cx+dx,cz+dz);
-      if(!voxelChunks.has(key) && !voxelChunkQueue.some(item=>item.key===key)) {
-        voxelChunkQueue.push({cx:cx+dx,cz:cz+dz,key});
+  const centerKey = voxelChunkKey(cx, cz);
+
+  // Only rebuild the desired queue when the player enters a different chunk.
+  // This avoids sorting and scanning the queue on every rendered frame.
+  if (centerKey !== lastChunkCenterKey) {
+    lastChunkCenterKey = centerKey;
+    for (let i=voxelChunkQueue.length-1;i>=0;i--) {
+      const item=voxelChunkQueue[i];
+      if(Math.abs(item.cx-cx)>VOXEL_KEEP_RADIUS || Math.abs(item.cz-cz)>VOXEL_KEEP_RADIUS) {
+        voxelChunkQueue.splice(i,1);
       }
     }
+    const missing=[];
+    for(let dz=-VOXEL_RENDER_RADIUS;dz<=VOXEL_RENDER_RADIUS;dz++) {
+      for(let dx=-VOXEL_RENDER_RADIUS;dx<=VOXEL_RENDER_RADIUS;dx++) {
+        const nx=cx+dx,nz=cz+dz,key=voxelChunkKey(nx,nz);
+        if(!voxelChunks.has(key) && !voxelChunkQueue.some(item=>item.key===key)) {
+          missing.push({cx:nx,cz:nz,key,distance:Math.max(Math.abs(dx),Math.abs(dz))});
+        }
+      }
+    }
+    missing.sort((a,b)=>a.distance-b.distance);
+    voxelChunkQueue.push(...missing);
   }
+
   for(const [key,chunk] of voxelChunks) {
     if(Math.abs(chunk.cx-cx)>VOXEL_KEEP_RADIUS || Math.abs(chunk.cz-cz)>VOXEL_KEEP_RADIUS) {
-      for(const mesh of chunk.meshes) {
-        worldRoot.remove(mesh);
-        if(mesh.geometry && mesh.geometry !== undefined) mesh.geometry.dispose();
-        if(mesh.material && mesh.material.dispose) mesh.material.dispose();
-        const terrainIndex=terrainMeshes.indexOf(mesh);
-        if(terrainIndex>=0) terrainMeshes.splice(terrainIndex,1);
-      }
+      worldRoot.remove(...chunk.meshes);
+      // Terrain geometry is unique to this chunk; block geometry/materials are shared.
+      chunk.meshes[0].geometry.dispose();
+      const terrainIndex=terrainMeshes.indexOf(chunk.meshes[0]);
+      if(terrainIndex>=0) terrainMeshes.splice(terrainIndex,1);
       for(let i=mapObstacles.length-1;i>=0;i--) if(mapObstacles[i].key===key) mapObstacles.splice(i,1);
       voxelChunks.delete(key);
     }
   }
-  // Generate only one new chunk per frame to avoid blocking mobile browsers.
+
+  // One chunk per animation frame spreads generation cost across frames.
   if(voxelChunkQueue.length) {
-    voxelChunkQueue.sort((a,b)=>Math.max(Math.abs(a.cx-cx),Math.abs(a.cz-cz))-Math.max(Math.abs(b.cx-cx),Math.abs(b.cz-cz)));
     const next=voxelChunkQueue.shift();
-    if(!voxelChunks.has(next.key) && Math.abs(next.cx-cx)<=VOXEL_KEEP_RADIUS && Math.abs(next.cz-cz)<=VOXEL_KEEP_RADIUS) buildVoxelChunk(next.cx,next.cz);
+    if(!voxelChunks.has(next.key) &&
+       Math.abs(next.cx-cx)<=VOXEL_KEEP_RADIUS &&
+       Math.abs(next.cz-cz)<=VOXEL_KEEP_RADIUS) {
+      buildVoxelChunk(next.cx,next.cz);
+    }
   }
-  if(terrainMeshes.length) {
-    terrainBounds = new THREE.Box3();
-    for(const mesh of terrainMeshes) terrainBounds.expandByObject(mesh);
-  }
-  if(!mapReady && voxelChunks.has(voxelChunkKey(0,0))) {
+  if(!mapReady && voxelChunks.has(centerKey)) {
     mapReady=true;
     player.visible=true;
     const worldTitle=document.querySelector('.world-title');
     if(worldTitle) worldTitle.textContent=activeWorldName;
     const status=document.querySelector('.map-status');
-    if(status) status.textContent='World ready · seed '+worldSeed+' · nearby chunks loading';
+    if(status) status.textContent='World ready · seed '+worldSeed+' · loading nearby chunks';
   }
 }
-
 function loadVoxelWorld(seed = worldSeed, worldName = activeWorldName) {
   const status=document.querySelector('.map-status');
   worldSeed=Number.isFinite(seed)?(seed>>>0):20261220;
   activeWorldName=(worldName||'New World').trim().slice(0,28)||'New World';
   if(worldRoot) {
     scene.remove(worldRoot);
-    for(const chunk of voxelChunks.values()) for(const mesh of chunk.meshes) {
-      mesh.geometry?.dispose();
-      if(mesh.material?.dispose) mesh.material.dispose();
-    }
+    for(const chunk of voxelChunks.values()) chunk.meshes[0].geometry.dispose();
   }
   worldRoot=new THREE.Group();
   worldRoot.name='Infinite seeded Minecraft-style voxel world · '+activeWorldName;
   scene.add(worldRoot);
   voxelChunks.clear();
   voxelChunkQueue.length=0;
+  lastChunkCenterKey='';
   terrainMeshes.length=0;
   mapObstacles.length=0;
   terrainBounds=null;
