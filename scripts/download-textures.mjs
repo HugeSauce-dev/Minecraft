@@ -66,15 +66,19 @@ for (const asset of assets) {
     const zip = await response.arrayBuffer();
     const entries = unzipEntries(zip);
     const destination = join(outputRoot, asset.folder);
-    await rm(destination, { recursive: true, force: true });
-    await mkdir(destination, { recursive: true });
+    const staging = join(outputRoot, `${asset.folder}-staging`);
+    await rm(staging, { recursive: true, force: true });
+    await mkdir(staging, { recursive: true });
     for (const [key, pattern] of Object.entries(mapNames)) {
       const match = [...entries.entries()].find(([name]) => name.startsWith(prefix) && pattern.test(name));
       if (!match && key !== 'ao' && key !== 'opacity' && key !== 'height') throw new Error(`Missing required ${key} map in ${asset.id} archive`);
-      if (match) await writeFile(join(destination, `${key}.jpg`), match[1]);
+      if (match) await writeFile(join(staging, `${key}.jpg`), match[1]);
     }
+    await rm(destination, { recursive: true, force: true });
+    await import('node:fs/promises').then(({ rename }) => rename(staging, destination));
     console.log(`Installed ${asset.id}: ${[...entries.keys()].filter(name => name.startsWith(prefix)).join(', ')}`);
   } catch (error) {
+    await rm(join(outputRoot, `${asset.folder}-staging`), { recursive: true, force: true });
     console.warn(`Could not download ${asset.id}: ${error.message}. Continuing with built-in procedural textures.`);
   }
 }
