@@ -48,120 +48,12 @@ function seededRandom(seed) {
   };
 }
 
-function makeGroundTexture(kind) {
-  const size = 512;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  const random = seededRandom(kind === 'grass' ? 0x51a55 : 0xd17a);
-  const grassPalette = ['#385f2d','#426d32','#4b7837','#56843c','#628d43','#73994c','#829f55','#304f28'];
-  const soilPalette = ['#493326','#573b2a','#65442e','#765037','#805b40','#906849','#62432e','#a07855'];
-  ctx.fillStyle = kind === 'grass' ? '#527d39' : '#705039';
-  ctx.fillRect(0, 0, size, size);
-  // Dense multi-scale mottling gives the surface a natural, non-pixelated color variation.
-  for (let i = 0; i < 18000; i++) {
-    const x = random() * size, y = random() * size;
-    const r = kind === 'grass' ? 0.7 + random() * 4.2 : 0.8 + random() * 5.5;
-    const palette = kind === 'grass' ? grassPalette : soilPalette;
-    ctx.globalAlpha = 0.08 + random() * 0.2;
-    ctx.fillStyle = palette[Math.floor(random() * palette.length)];
-    ctx.beginPath();
-    ctx.ellipse(x, y, r * (0.65 + random() * 1.2), r, random() * Math.PI, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  if (kind === 'grass') {
-    // Fine, individually curved blades; varied lengths and greens avoid a blocky painted appearance.
-    for (let i = 0; i < 8500; i++) {
-      const x = random() * size, y = random() * size;
-      const h = 2 + random() * 13;
-      ctx.globalAlpha = 0.16 + random() * 0.32;
-      ctx.strokeStyle = random() > 0.16 ? grassPalette[Math.floor(random() * grassPalette.length)] : '#b6a66b';
-      ctx.lineWidth = 0.45 + random() * 1.05;
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.quadraticCurveTo(x + (random() - 0.5) * 5, y - h * 0.5, x + (random() - 0.5) * 8, y - h);
-      ctx.stroke();
-    }
-  } else {
-    for (let i = 0; i < 1800; i++) {
-      const x = random() * size, y = random() * size;
-      ctx.globalAlpha = 0.12 + random() * 0.22;
-      ctx.strokeStyle = random() > 0.5 ? '#30231c' : '#b38a62';
-      ctx.lineWidth = 0.6 + random() * 1.7;
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x + 3 + random() * 22, y + (random() - 0.5) * 4);
-      ctx.stroke();
-    }
-  }
-  ctx.globalAlpha = 1;
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.magFilter = THREE.LinearFilter;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.generateMipmaps = true;
-  texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  return texture;
-}
-const grassTexture = makeGroundTexture('grass');
-grassTexture.repeat.set(24, 24);
-
-const dirtTexture = makeGroundTexture('dirt');
-dirtTexture.repeat.set(18, 2);
-
-// Procedural surface relief maps add real light response instead of relying on color alone.
-function makeHeightTexture(kind) {
-  const size = 512;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  const random = seededRandom(kind === 'grass' ? 0x81bada : 0x51ed);
-  ctx.fillStyle = '#858585';
-  ctx.fillRect(0, 0, size, size);
-  for (let i = 0; i < 15000; i++) {
-    const v = Math.floor(75 + random() * 110);
-    ctx.fillStyle = `rgb(${v},${v},${v})`;
-    const r = 0.5 + random() * (kind === 'grass' ? 2.8 : 4.5);
-    ctx.beginPath();
-    ctx.ellipse(random() * size, random() * size, r, r * (0.5 + random()), random() * 3, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  if (kind === 'grass') {
-    for (let i = 0; i < 11000; i++) {
-      const x = random() * size, y = random() * size, h = 2 + random() * 12;
-      const v = Math.floor(115 + random() * 115);
-      ctx.strokeStyle = `rgb(${v},${v},${v})`;
-      ctx.lineWidth = 0.5 + random();
-      ctx.beginPath(); ctx.moveTo(x, y);
-      ctx.quadraticCurveTo(x + (random() - 0.5) * 5, y - h * 0.5, x + (random() - 0.5) * 7, y - h);
-      ctx.stroke();
-    }
-  } else {
-    for (let i = 0; i < 2400; i++) {
-      const x = random() * size, y = random() * size;
-      ctx.strokeStyle = random() > 0.5 ? '#555' : '#c0c0c0';
-      ctx.lineWidth = 0.5 + random() * 2;
-      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + random() * 18, y + (random() - 0.5) * 3); ctx.stroke();
-    }
-  }
-  const map = new THREE.CanvasTexture(canvas);
-  map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  map.repeat.copy(kind === 'grass' ? grassTexture.repeat : dirtTexture.repeat);
-  map.minFilter = THREE.LinearMipmapLinearFilter;
-  map.generateMipmaps = true;
-  map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  return map;
-}
-const grassHeightMap = makeHeightTexture('grass');
-const dirtHeightMap = makeHeightTexture('dirt');
-
 function addUv2(geometry) {
   const uv = geometry.attributes.uv;
   if (uv && !geometry.attributes.uv2) geometry.setAttribute('uv2', new THREE.BufferAttribute(uv.array.slice(), 2));
   return geometry;
 }
-function loadGroundPbr(folder, material, fallbackColor, repeatX, repeatY) {
+function loadGroundPbr(folder, material, repeatX, repeatY) {
   const loader = new THREE.TextureLoader();
   const loadMap = async (name, colorSpace = THREE.NoColorSpace) => {
     const texture = await loader.loadAsync(new URL(`textures/${folder}/${name}.jpg`, document.baseURI).href);
@@ -192,7 +84,7 @@ function loadGroundPbr(folder, material, fallbackColor, repeatX, repeatY) {
     // Use the scanned grayscale height/displacement map for fine surface relief.
     if (height) {
       material.bumpMap = height;
-      material.bumpScale = folder === 'grass' ? 0.19 : folder === 'dirt' ? 0.28 : 0.08;
+      material.bumpScale = folder === 'grass' ? 0.075 : folder === 'dirt' ? 0.12 : 0.08;
     }
     if (opacity) {
       material.alphaMap = opacity;
@@ -209,11 +101,11 @@ function loadGroundPbr(folder, material, fallbackColor, repeatX, repeatY) {
 const groundBaseY = -3.2;
 const ground = new THREE.Mesh(
   addUv2(new THREE.BoxGeometry(100, 6.4, 100)),
-  new THREE.MeshStandardMaterial({ map: dirtTexture, bumpMap: dirtHeightMap, bumpScale: 0.18, roughness: 1 })
+  new THREE.MeshStandardMaterial({ color: 0x705039, roughness: 1 })
 );
 ground.position.y = groundBaseY - 3.2;
 scene.add(ground);
-loadGroundPbr('dirt', ground.material, dirtTexture, 18, 2);
+loadGroundPbr('dirt', ground.material, 36, 3);
 
 // Seeded, smooth value noise creates irregular hills without the repeating wave pattern.
 function hashGrid(x, z, seed = 0) {
@@ -262,11 +154,11 @@ terrainGeometry.computeVertexNormals();
 
 const terrain = new THREE.Mesh(
   terrainGeometry,
-  new THREE.MeshStandardMaterial({ map: grassTexture, bumpMap: grassHeightMap, bumpScale: 0.08, vertexColors: true, roughness: 1 })
+  new THREE.MeshStandardMaterial({ color: 0x668b45, vertexColors: true, roughness: 1 })
 );
 terrain.receiveShadow = true;
 scene.add(terrain);
-loadGroundPbr('grass', terrain.material, grassTexture, 24, 24);
+loadGroundPbr('grass', terrain.material, 48, 48);
 
 // Close the terrain sides down to the soil base so the land is a solid, continuous chunk.
 function makeTerrainWalls() {
@@ -302,9 +194,9 @@ function makeTerrainWalls() {
   addUv2(geometry);
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
-  const walls = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ map: dirtTexture, bumpMap: dirtHeightMap, bumpScale: 0.18, roughness: 1, side: THREE.DoubleSide }));
+  const walls = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: 0x705039, roughness: 1, side: THREE.DoubleSide }));
   scene.add(walls);
-  loadGroundPbr('dirt', walls.material, dirtTexture, 18, 2);
+  loadGroundPbr('dirt', walls.material, 36, 3);
 }
 makeTerrainWalls();
 
