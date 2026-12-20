@@ -1,5 +1,9 @@
 name: Deploy VoxelCraft to Cloudflare Workers
 
+concurrency:
+  group: voxelcraft-production-deploy
+  cancel-in-progress: true
+
 on:
   push:
     branches: [main]
