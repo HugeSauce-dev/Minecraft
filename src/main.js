@@ -63,8 +63,11 @@ async function loadHighlandTrail() {
     const loader = new GLTFLoader();
     const gltf = await loader.parseAsync(modelBytes, new URL('/', window.location.origin).href);
     const mapRoot = gltf.scene;
-    // Fit the source terrain footprint to the 360 m play boundary, then ground it from its real bounds.
-    mapRoot.scale.set(360 / 32, 1, 360 / 26);
+    // Preserve the GLB's real 3D proportions. The previous non-uniform scale
+    // enlarged X/Z by ~11–14x but left Y at 1x, flattening hills into a sheet.
+    // Uniform scaling keeps slopes, trees, rocks, and terrain relief proportional.
+    const mapScale = 360 / 32;
+    mapRoot.scale.setScalar(mapScale);
     mapRoot.position.set(0, 0, 0);
     mapRoot.updateMatrixWorld(true);
     const sourceBounds = new THREE.Box3().setFromObject(mapRoot);
@@ -370,10 +373,12 @@ function animate(time = 0) {
     const moveZ = rightZ * moveInput.x + forwardZ * -moveInput.y;
     const magnitude = Math.hypot(moveX, moveZ) || 1;
     const speed = 5.2 * Math.min(1, moveLength);
-    // Invisible perimeter barrier: keep the player's center 10 m inside the 360 m map edge.
-    const boundary = 360 / 2 - 10;
-    const nextX = THREE.MathUtils.clamp(player.position.x + (moveX / magnitude) * speed * delta, -boundary, boundary);
-    const nextZ = THREE.MathUtils.clamp(player.position.z + (moveZ / magnitude) * speed * delta, -boundary, boundary);
+    // Keep the player 10 m inside the actual imported terrain footprint.
+    // The source map is rectangular (32 × 26 m); do not assume a square world.
+    const boundaryX = terrainBounds ? Math.max(0, Math.min(Math.abs(terrainBounds.min.x), Math.abs(terrainBounds.max.x)) - 10) : 170;
+    const boundaryZ = terrainBounds ? Math.max(0, Math.min(Math.abs(terrainBounds.min.z), Math.abs(terrainBounds.max.z)) - 10) : 170;
+    const nextX = THREE.MathUtils.clamp(player.position.x + (moveX / magnitude) * speed * delta, -boundaryX, boundaryX);
+    const nextZ = THREE.MathUtils.clamp(player.position.z + (moveZ / magnitude) * speed * delta, -boundaryZ, boundaryZ);
     // Resolve each axis separately so the player can slide along tree trunks.
     if (canOccupyMapPosition(nextX, player.position.z)) player.position.x = nextX;
     if (canOccupyMapPosition(player.position.x, nextZ)) player.position.z = nextZ;
