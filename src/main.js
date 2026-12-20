@@ -316,9 +316,22 @@ scene.add(player);
 async function installRollingHillMap() {
   try {
     const mapRoot = await loadModel('/models/rolling-hill.glb');
-    // The source terrain is authored with its 36 m relief on the Z axis.
-    mapRoot.rotation.x = -Math.PI / 2;
-    mapRoot.scale.setScalar(1); // Preserve the complete 360 x 360 m source terrain.
+    // Inspect the actual GLB bounds before orienting it. Terrain exports are
+    // not consistent about their up axis, so use the shortest axis as elevation.
+    mapRoot.rotation.set(0, 0, 0);
+    mapRoot.scale.setScalar(1);
+    mapRoot.updateMatrixWorld(true);
+    const sourceBounds = new THREE.Box3().setFromObject(mapRoot);
+    const sourceSize = sourceBounds.getSize(new THREE.Vector3());
+    const axes = [
+      { axis: 'X', size: sourceSize.x },
+      { axis: 'Y', size: sourceSize.y },
+      { axis: 'Z', size: sourceSize.z }
+    ].sort((a, b) => a.size - b.size);
+    const verticalAxis = axes[0].axis;
+    if (verticalAxis === 'Z') mapRoot.rotation.x = -Math.PI / 2;
+    else if (verticalAxis === 'X') mapRoot.rotation.z = Math.PI / 2;
+    // Y-up assets need no rotation.
     mapRoot.updateMatrixWorld(true);
     const bounds = new THREE.Box3().setFromObject(mapRoot);
     const center = bounds.getCenter(new THREE.Vector3());
@@ -335,7 +348,12 @@ async function installRollingHillMap() {
         node.receiveShadow = true;
         // Avoid mobile frustum false-negatives on the large imported terrain mesh.
         node.frustumCulled = false;
+        if (!node.geometry.attributes.normal) node.geometry.computeVertexNormals();
+        node.geometry.computeBoundingBox();
         node.geometry.computeBoundingSphere();
+        if (!node.material) node.material = new THREE.MeshStandardMaterial({
+          color: 0x82966a, roughness: 1, side: THREE.DoubleSide
+        });
         const materials = Array.isArray(node.material) ? node.material : [node.material];
         for (const material of materials) {
           if (!material) continue;
@@ -367,11 +385,17 @@ async function installRollingHillMap() {
     target.set(player.position.x, player.position.y + 1.35, player.position.z);
     distance = 18;
     updateCamera();
-    console.info('Installed visible CC0 rolling-hill terrain.', {
+    const status = document.querySelector('.map-status');
+    if (status) status.textContent = 'Terrain loaded';
+    console.info('Installed CC0 rolling-hill terrain.', {
       meshCount: importedTerrainMeshes.length,
+      sourceSize: sourceSize.toArray(),
+      verticalAxis,
       bounds: terrainSize.toArray()
     });
   } catch (error) {
+    const status = document.querySelector('.map-status');
+    if (status) status.textContent = 'Map failed to load — refresh to retry';
     console.error('Could not load the required rolling-hill map.', error);
   }
 }
