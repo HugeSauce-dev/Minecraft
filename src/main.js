@@ -192,8 +192,8 @@ function addCornerMountains(world) {
   // Two low-poly, fully 3D rocky peaks sit in opposite map corners.
   // Their broad bases extend just inside the world edge and are registered as solid obstacles.
   const mountainSpecs = [
-    { x: -151, z: -151, radius: 54, height: 52, seed: 811 },
-    { x: 151, z: 151, radius: 49, height: 45, seed: 1927 }
+    { x: -103, z: -103, radius: 48, height: 50, seed: 811 },
+    { x: 103, z: 103, radius: 44, height: 44, seed: 1927 }
   ];
   for (const spec of mountainSpecs) {
     const random = seededRandom(spec.seed);
@@ -241,11 +241,13 @@ function addCornerMountains(world) {
       color: 0xffffff, vertexColors: true, roughness: 1, metalness: 0, flatShading: true, side: THREE.DoubleSide
     }));
     rock.name = '3D corner mountain';
-    rock.position.set(spec.x, plainsHeight(spec.x, spec.z) - 1.0, spec.z);
+    rock.position.set(spec.x, plainsHeight(spec.x, spec.z) - 0.25, spec.z);
     rock.castShadow = false;
     rock.receiveShadow = true;
     world.add(rock);
-    mapObstacles.push({ x: spec.x, z: spec.z, radius: spec.radius * 0.78 });
+    // Register the mountain mesh as walkable terrain so ground-height raycasts
+    // follow its real slopes instead of treating the whole peak as a blocked circle.
+    terrainMeshes.push(rock);
   }
 }
 
