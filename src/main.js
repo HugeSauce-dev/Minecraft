@@ -601,11 +601,81 @@ function updateVoxelGroundTextures(seed) {
   voxelTerrainMaterial.needsUpdate = true;
   for (const texture of Object.values(previous)) texture.dispose();
 }
-const voxelGrassGeometry = createGrassTuftGeometry();
-const voxelGrassMaterial = new THREE.MeshStandardMaterial({
+// Meadow grass asset: CC0 GLB, 288 triangles, loaded once and instanced per chunk.
+const MEADOW_GRASS_MODEL_URL = 'https://cdn.3dassets.dev/assets/28386/v1/model.glb';
+const fallbackGrassGeometry = createGrassTuftGeometry();
+const fallbackGrassMaterial = new THREE.MeshStandardMaterial({
   color: 0xffffff, vertexColors: true, roughness: 0.96, metalness: 0,
   side: THREE.DoubleSide
 });
+let meadowGrassGeometry = null;
+let meadowGrassMaterial = null;
+const meadowGrassLoader = new GLTFLoader();
+meadowGrassLoader.load(MEADOW_GRASS_MODEL_URL, (gltf) => {
+  let sourceMesh = null;
+  gltf.scene.traverse((object) => {
+    if (!sourceMesh && object.isMesh) sourceMesh = object;
+  });
+  if (!sourceMesh) {
+    console.warn('Meadow grass GLB loaded without a mesh; using fallback grass.');
+    return;
+  }
+  meadowGrassGeometry = sourceMesh.geometry;
+  meadowGrassMaterial = sourceMesh.material;
+  if (Array.isArray(meadowGrassMaterial)) meadowGrassMaterial = meadowGrassMaterial[0];
+  meadowGrassMaterial.side = THREE.DoubleSide;
+  meadowGrassMaterial.needsUpdate = true;
+  for (const chunk of voxelChunks.values()) addMeadowGrassToChunk(chunk);
+}, undefined, (error) => {
+  console.warn('Meadow grass model could not be loaded; using fallback grass.', error);
+});
+function addMeadowGrassToChunk(chunk) {
+  if (!worldRoot || chunk.grass) return;
+  const useModel = !!meadowGrassGeometry && !!meadowGrassMaterial;
+  const geometry = useModel ? meadowGrassGeometry : fallbackGrassGeometry;
+  const material = useModel ? meadowGrassMaterial : fallbackGrassMaterial;
+  const columns = useModel ? 13 : 13;
+  const grassCount = columns * columns;
+  const grass = new THREE.InstancedMesh(geometry, material, grassCount);
+  grass.name = (useModel ? 'CC0 meadow grass model · ' : 'Fallback 3D grass · ')
+    + voxelChunkKey(chunk.cx, chunk.cz);
+  grass.frustumCulled = true;
+  grass.castShadow = false;
+  grass.receiveShadow = false;
+  const random = voxelChunkRandom(chunk.cx + 104729, chunk.cz - 130363);
+  const dummy = new THREE.Object3D();
+  const spacing = VOXEL_CHUNK_SIZE / columns;
+  let placed = 0;
+  for (let z = 0; z < columns; z++) {
+    for (let x = 0; x < columns; x++) {
+      const gx = chunk.cx * VOXEL_CHUNK_SIZE + (x + 0.5) * spacing
+        + (random() - 0.5) * 0.16;
+      const gz = chunk.cz * VOXEL_CHUNK_SIZE + (z + 0.5) * spacing
+        + (random() - 0.5) * 0.16;
+      const scale = useModel ? 1.76 + random() * 0.18 : 1.0;
+      dummy.position.set(gx, 3.006, gz);
+      dummy.scale.setScalar(scale);
+      dummy.rotation.set((random() - 0.5) * 0.08,
+        random() * Math.PI * 2, (random() - 0.5) * 0.08);
+      dummy.updateMatrix();
+      grass.setMatrixAt(placed, dummy.matrix);
+      if (useModel) {
+        const tint = new THREE.Color().setHSL(
+          0.22 + random() * 0.035, 0.22 + random() * 0.12,
+          0.42 + random() * 0.12
+        );
+        grass.setColorAt(placed, tint);
+      }
+      placed++;
+    }
+  }
+  grass.count = placed;
+  grass.instanceMatrix.needsUpdate = true;
+  if (grass.instanceColor) grass.instanceColor.needsUpdate = true;
+  chunk.grass = grass;
+  chunk.meshes.push(grass);
+  worldRoot.add(grass);
+}
 const voxelBlockGeometry = new THREE.BoxGeometry(1,1,1);
 const voxelTrunkMaterial = new THREE.MeshStandardMaterial({color:0x76502e,roughness:1,flatShading:true});
 const voxelLeafMaterial = new THREE.MeshStandardMaterial({color:0x477b38,roughness:1,flatShading:true});
@@ -641,70 +711,9 @@ function buildVoxelChunk(cx, cz) {
   worldRoot.add(mesh);
   terrainMeshes.push(mesh);
 
-  // Blue-noise-like placement avoids both random clumps and visible grid rows.
-  // A chunk-local seed keeps every generated world reproducible.
-  const grassCount = 520;
-  const grass = new THREE.InstancedMesh(voxelGrassGeometry, voxelGrassMaterial, grassCount);
-  grass.name = 'Instanced natural 3D grass · ' + key;
-  grass.frustumCulled = true;
-  grass.castShadow = false;
-  grass.receiveShadow = false;
-  const dummy = new THREE.Object3D();
-  const grassPalette = [0x607b36, 0x718b40, 0x81964a, 0x526d31,
-    0x8c9b50, 0x687f3b, 0x9a9c55, 0x58743a, 0x778d45];
-  const grassSeed = (worldSeed ^ Math.imul(cx + 8191, 83492791)
-    ^ Math.imul(cz - 4093, 2971215073)) >>> 0;
-  const grassRandom = seededRandom(grassSeed);
-  const cellSize = 0.36;
-  const cells = new Map();
-  const cellKey = (x, z) => x + ',' + z;
-  const minSpacing = 0.14;
-  let grassPlaced = 0;
-  let grassAttempts = 0;
-  while (grassPlaced < grassCount && grassAttempts < grassCount * 8) {
-    grassAttempts++;
-    const gx = x0 + 0.3 + grassRandom() * (size - 0.6);
-    const gz = z0 + 0.3 + grassRandom() * (size - 0.6);
-    const cellX = Math.floor((gx - x0) / cellSize);
-    const cellZ = Math.floor((gz - z0) / cellSize);
-    let tooClose = false;
-    for (let dz = -1; dz <= 1 && !tooClose; dz++) {
-      for (let dx = -1; dx <= 1 && !tooClose; dx++) {
-        const nearby = cells.get(cellKey(cellX + dx, cellZ + dz));
-        if (!nearby) continue;
-        for (const point of nearby) {
-          const ox = gx - point.x, oz = gz - point.z;
-          if (ox * ox + oz * oz < minSpacing * minSpacing) {
-            tooClose = true;
-            break;
-          }
-        }
-      }
-    }
-    if (tooClose) continue;
-    const bucket = cellKey(cellX, cellZ);
-    if (!cells.has(bucket)) cells.set(bucket, []);
-    cells.get(bucket).push({ x: gx, z: gz });
-
-    const heightScale = 0.82 + grassRandom() * 0.72;
-    const widthScale = 1.05 + grassRandom() * 1.25;
-    dummy.position.set(gx, 3.006, gz);
-    dummy.scale.set(widthScale, heightScale, widthScale);
-    dummy.rotation.set((grassRandom() - 0.5) * 0.13,
-      grassRandom() * Math.PI * 2, (grassRandom() - 0.5) * 0.13);
-    dummy.updateMatrix();
-    grass.setMatrixAt(grassPlaced, dummy.matrix);
-    const tint = new THREE.Color(grassPalette[Math.floor(grassRandom() * grassPalette.length)]);
-    tint.multiplyScalar(0.84 + grassRandom() * 0.30);
-    grass.setColorAt(grassPlaced, tint);
-    grassPlaced++;
-  }
-  grass.count = grassPlaced;
-  grass.instanceMatrix.needsUpdate = true;
-  if (grass.instanceColor) grass.instanceColor.needsUpdate = true;
-  worldRoot.add(grass);
-
-  voxelChunks.set(key,{cx,cz,meshes:[mesh,grass]});
+  const chunk = {cx, cz, meshes:[mesh], grass:null};
+  voxelChunks.set(key, chunk);
+  addMeadowGrassToChunk(chunk);
   terrainBounds = terrainBounds || new THREE.Box3();
   terrainBounds.expandByObject(mesh);
 }
