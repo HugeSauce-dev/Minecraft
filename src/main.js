@@ -175,7 +175,7 @@ function createPlainsGroundTextures(seed = 731942) {
       const height = 128 + broad * 25 + medium * 10 + fine * 4.5 + grain * 2;
       const index = y * size + x;
       heights[index] = height;
-      const variation = broad * 19 + medium * 8 + fine * 4.5 + grain * 2;
+      const variation = broad * 27 + medium * 12 + fine * 6.5 + grain * 3;
       const p = index * 4;
       // Variegated meadow greens with subdued olive and straw undertones.
       colorData.data[p] = THREE.MathUtils.clamp(79 + variation * 0.95, 0, 255);
@@ -195,7 +195,7 @@ function createPlainsGroundTextures(seed = 731942) {
   // Fine individual blades are drawn with wrapped copies at all tile edges.
   const bladeColors = ['rgba(35,67,29,0.34)', 'rgba(135,151,66,0.42)',
     'rgba(178,160,91,0.22)', 'rgba(55,86,34,0.38)'];
-  for (let i = 0; i < 1050; i++) {
+  for (let i = 0; i < 1800; i++) {
     const x = random() * size, y = random() * size;
     const length = 2.5 + random() * 7.5;
     const angle = -1.1 + random() * 2.2;
@@ -227,9 +227,9 @@ function createPlainsGroundTextures(seed = 731942) {
       const right = heights[y * size + (x + 1) % size];
       const up = heights[((y + size - 1) % size) * size + x];
       const down = heights[((y + 1) % size) * size + x];
-      const dx = (right - left) * 2.2;
-      const dy = (down - up) * 2.2;
-      const length = Math.hypot(dx, dy, 30) || 1;
+      const dx = (right - left) * 2.8;
+      const dy = (down - up) * 2.8;
+      const length = Math.hypot(dx, dy, 22) || 1;
       const p = (y * size + x) * 4;
       normalData.data[p] = Math.round(128 - dx / length * 127);
       normalData.data[p + 1] = Math.round(128 - dy / length * 127);
@@ -581,7 +581,7 @@ let voxelGroundTextures = createPlainsGroundTextures(worldSeed ^ 0x6d2b79f5);
 const voxelTerrainMaterial = new THREE.MeshStandardMaterial({
   map: voxelGroundTextures.colorTexture,
   normalMap: voxelGroundTextures.normalTexture,
-  normalScale: new THREE.Vector2(0.42, 0.42),
+  normalScale: new THREE.Vector2(0.82, 0.82),
   roughnessMap: voxelGroundTextures.roughnessTexture,
   roughness: 1,
   vertexColors: true,
@@ -675,8 +675,8 @@ function addMeadowGrassToChunk(chunk) {
         + (random() - 0.5) * spacing * 0.46;
       const gz = chunk.cz * VOXEL_CHUNK_SIZE + (z + 0.5) * spacing
         + (random() - 0.5) * spacing * 0.46;
-      const scale = useModel ? 1.62 + random() * 0.32 : 1.0;
-      const heightScale = useModel ? 0.86 + random() * 0.28 : 1.0;
+      const scale = useModel ? 2.02 + random() * 0.40 : 1.0;
+      const heightScale = useModel ? 0.82 + random() * 0.34 : 1.0;
       dummy.position.set(gx, 3.006, gz);
       dummy.scale.set(scale, scale * heightScale, scale);
       dummy.rotation.set((random() - 0.5) * 0.08,
@@ -722,8 +722,8 @@ function buildVoxelChunk(cx, cz) {
   const top = voxelTerrainHeight(x0 + 0.5, z0 + 0.5) + 1;
   const pos = [x0,top,z0, x0,top,z0+size, x0+size,top,z0+size, x0+size,top,z0];
   const col = [1,1,1, 1,1,1, 1,1,1, 1,1,1];
-  const uv = [x0/18,z0/18, x0/18,(z0+size)/18,
-    (x0+size)/18,(z0+size)/18, (x0+size)/18,z0/18];
+  const uv = [x0/8,z0/8, x0/8,(z0+size)/8,
+    (x0+size)/8,(z0+size)/8, (x0+size)/8,z0/8];
   const idx = [0,1,2, 0,2,3];
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
