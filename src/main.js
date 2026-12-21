@@ -141,7 +141,8 @@ function createPlainsGroundTextures(seed = 731942) {
       const medium = Math.sin(u * 13 + v * 9 + phaseY) * 0.5
         + Math.cos(v * 17 - u * 11 + phaseX) * 0.5;
       const fine = Math.sin(u * 61 + v * 37) * 0.5 + Math.cos(v * 73 - u * 47) * 0.5;
-      const grain = random() - 0.5;
+      const grain = Math.sin(u * 137 + Math.cos(v * 91 + phaseX) * 2.4) * 0.32
+        + Math.cos(v * 149 - Math.sin(u * 113 + phaseY) * 2.1) * 0.32;
       const h = 128 + broad * 15 + medium * 8 + fine * 4 + grain * 7;
       const index = y * size + x;
       heights[index] = h;
@@ -159,25 +160,7 @@ function createPlainsGroundTextures(seed = 731942) {
     }
   }
 
-  // Fine short blade marks are baked into the color and height maps, not separate meshes.
-  colorCtx.putImageData(colorData, 0, 0);
-  roughnessCtx.putImageData(roughnessData, 0, 0);
-  const tones = ['#78934b', '#536f3b', '#91a35b', '#405b32', '#a1a66a', '#607c40'];
-  for (let i = 0; i < 9000; i++) {
-    const x = random() * size, y = random() * size;
-    const angle = random() * Math.PI;
-    const length = 1.5 + random() * 5.5;
-    const alpha = 0.10 + random() * 0.20;
-    colorCtx.globalAlpha = alpha;
-    colorCtx.strokeStyle = tones[Math.floor(random() * tones.length)];
-    colorCtx.lineWidth = 0.35 + random() * 0.75;
-    colorCtx.beginPath();
-    colorCtx.moveTo(x, y);
-    colorCtx.lineTo(x + Math.cos(angle) * length, y + Math.sin(angle) * length);
-    colorCtx.stroke();
-  }
-  colorCtx.globalAlpha = 1;
-
+  // Multi-frequency periodic grain supplies fine grass-like surface breakup without tile-edge seams.
   // Convert the periodic height field into a lightweight tangent-space normal map.
   const normalCanvas = document.createElement('canvas');
   normalCanvas.width = normalCanvas.height = size;
