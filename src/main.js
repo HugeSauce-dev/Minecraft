@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import './style.css';
 
 let worldSeed = 20261220;
@@ -115,8 +116,9 @@ function seededRandom(seed) {
 }
 
 function createPlainsGroundTextures(seed = 731942) {
-  // Seamless, seed-driven meadow PBR maps. 384px balances visible detail and mobile memory.
-  const size = 384;
+  // Seamless, seed-driven meadow PBR maps. A 320px atlas cuts mobile CPU work
+  // and texture memory while retaining enough detail at normal play distance.
+  const size = 320;
   const random = seededRandom(seed >>> 0);
   const colorCanvas = document.createElement('canvas');
   const roughnessCanvas = document.createElement('canvas');
@@ -136,7 +138,7 @@ function createPlainsGroundTextures(seed = 731942) {
   // only at the texture boundary, avoiding the square lattice of value-noise grids.
   const waves = [];
   for (let band = 0; band < 4; band++) {
-    const count = [7, 11, 15, 19][band];
+    const count = [5, 7, 9, 11][band];
     const minFreq = [1, 3, 8, 18][band];
     const maxFreq = [4, 10, 22, 58][band];
     for (let i = 0; i < count; i++) {
@@ -195,7 +197,7 @@ function createPlainsGroundTextures(seed = 731942) {
   // Fine individual blades are drawn with wrapped copies at all tile edges.
   const bladeColors = ['rgba(28,57,24,0.42)', 'rgba(139,157,72,0.48)',
     'rgba(183,166,99,0.30)', 'rgba(55,86,34,0.46)', 'rgba(105,128,53,0.34)'];
-  for (let i = 0; i < 4200; i++) {
+  for (let i = 0; i < 2800; i++) {
     const x = random() * size, y = random() * size;
     const length = 2.5 + random() * 7.5;
     const angle = -1.1 + random() * 2.2;
@@ -823,7 +825,7 @@ function updateVoxelChunks() {
   }
   if(!mapReady && voxelChunks.has(centerKey)) {
     mapReady=true;
-    player.visible=true;
+    player.visible=!firstPerson;
     const worldTitle=document.querySelector('.world-title');
     if(worldTitle) worldTitle.textContent=activeWorldName;
     const status=document.querySelector('.map-status');
@@ -1038,6 +1040,45 @@ for (const side of [-1, 1]) {
   kneePivots.push(knee);
 }
 player.position.set(0, 0, 0);
+
+// Merge static sibling meshes by material inside each articulated body section.
+// Limb pivots remain separate, but dozens of tiny detail meshes become only a
+// handful of draw calls per moving section on mobile GPUs.
+function mergeCharacterMeshes(parent) {
+  for (const child of [...parent.children]) {
+    if (child.isGroup) mergeCharacterMeshes(child);
+  }
+  const batches = new Map();
+  for (const child of [...parent.children]) {
+    if (!child.isMesh || child.isInstancedMesh || child.isSkinnedMesh) continue;
+    child.updateMatrix();
+    if (!batches.has(child.material)) batches.set(child.material, []);
+    const geometry = child.geometry.clone();
+    geometry.applyMatrix4(child.matrix);
+    if (!geometry.getAttribute('normal')) geometry.computeVertexNormals();
+    batches.get(child.material).push({ mesh: child, geometry });
+  }
+  for (const [material, items] of batches) {
+    if (items.length < 2) {
+      for (const item of items) item.geometry.dispose();
+      continue;
+    }
+    const merged = mergeGeometries(items.map(item => item.geometry), false);
+    for (const item of items) {
+      parent.remove(item.mesh);
+      item.mesh.geometry.dispose();
+      item.geometry.dispose();
+    }
+    if (!merged) continue;
+    merged.computeBoundingSphere();
+    const combined = new THREE.Mesh(merged, material);
+    combined.name = 'Merged character section';
+    combined.castShadow = false;
+    combined.receiveShadow = true;
+    parent.add(combined);
+  }
+}
+mergeCharacterMeshes(player);
 player.visible = false;
 scene.add(player);
 
