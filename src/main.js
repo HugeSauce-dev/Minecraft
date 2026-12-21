@@ -257,32 +257,36 @@ function createPlainsGroundTextures(seed = 731942) {
   };
 }
 function createGrassTuftGeometry() {
-  // Compact curved blades retain a 3D silhouette with fewer triangles per tuft.
+  // Fuller ground-cover clump: broad, curved 3D blades fan outward from
+  // several nearby roots, creating an overlapping meadow silhouette.
   const positions = [], uvs = [], colors = [], indices = [];
-  const bladeColors = [0x647d3c, 0x78904a, 0x526c35, 0x82964b, 0x5c7838];
-  for (let blade = 0; blade < 5; blade++) {
-    const angle = blade * 2.399963 + Math.sin(blade * 4.17) * 0.2;
+  const bladeColors = [0x647d3c, 0x78904a, 0x526c35, 0x82964b,
+    0x5c7838, 0x718844, 0x8b9950, 0x58743a, 0x6d8540];
+  for (let blade = 0; blade < 8; blade++) {
+    const angle = blade * 2.399963 + Math.sin(blade * 4.17) * 0.24;
     const dx = Math.cos(angle), dz = Math.sin(angle);
     const px = -dz, pz = dx;
     const base = positions.length / 3;
-    const height = 0.23 + ((blade * 7) % 5) * 0.032;
-    const width = 0.03 + (blade % 3) * 0.007;
-    const bendDirection = 0.06 + (blade % 3) * 0.018;
+    const rootRadius = 0.025 + (blade % 3) * 0.022;
+    const rootX = dx * rootRadius, rootZ = dz * rootRadius;
+    const height = 0.17 + ((blade * 7) % 5) * 0.027;
+    const width = 0.043 + (blade % 3) * 0.009;
+    const bendDirection = 0.075 + (blade % 3) * 0.025;
     const bladeColor = new THREE.Color(bladeColors[blade]);
-    for (let segment = 0; segment <= 3; segment++) {
-      const t = segment / 3;
+    for (let segment = 0; segment <= 2; segment++) {
+      const t = segment / 2;
       const bend = t * t * bendDirection;
-      const sideSway = Math.sin(t * Math.PI) * ((blade % 2) ? 0.022 : -0.018);
-      const centerX = dx * bend + px * sideSway;
-      const centerZ = dz * bend + pz * sideSway;
-      const half = width * Math.pow(1 - t, 0.82) + 0.0006;
-      const shade = 0.70 + t * 0.32 + (blade % 2) * 0.025;
+      const sideSway = Math.sin(t * Math.PI) * ((blade % 2) ? 0.026 : -0.022);
+      const centerX = rootX + dx * bend + px * sideSway;
+      const centerZ = rootZ + dz * bend + pz * sideSway;
+      const half = width * Math.pow(1 - t, 0.78) + 0.001;
+      const shade = 0.72 + t * 0.30 + (blade % 2) * 0.025;
       positions.push(centerX - px * half, height * t, centerZ - pz * half);
       positions.push(centerX + px * half, height * t, centerZ + pz * half);
       uvs.push(0, t, 1, t);
       colors.push(bladeColor.r * shade, bladeColor.g * shade, bladeColor.b * shade);
       colors.push(bladeColor.r * shade, bladeColor.g * shade, bladeColor.b * shade);
-      if (segment < 3) {
+      if (segment < 2) {
         const v = base + segment * 2;
         indices.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
       }
@@ -639,7 +643,7 @@ function buildVoxelChunk(cx, cz) {
 
   // Blue-noise-like placement avoids both random clumps and visible grid rows.
   // A chunk-local seed keeps every generated world reproducible.
-  const grassCount = 300;
+  const grassCount = 520;
   const grass = new THREE.InstancedMesh(voxelGrassGeometry, voxelGrassMaterial, grassCount);
   grass.name = 'Instanced natural 3D grass · ' + key;
   grass.frustumCulled = true;
@@ -651,13 +655,13 @@ function buildVoxelChunk(cx, cz) {
   const grassSeed = (worldSeed ^ Math.imul(cx + 8191, 83492791)
     ^ Math.imul(cz - 4093, 2971215073)) >>> 0;
   const grassRandom = seededRandom(grassSeed);
-  const cellSize = 0.5;
+  const cellSize = 0.36;
   const cells = new Map();
   const cellKey = (x, z) => x + ',' + z;
-  const minSpacing = 0.23;
+  const minSpacing = 0.14;
   let grassPlaced = 0;
   let grassAttempts = 0;
-  while (grassPlaced < grassCount && grassAttempts < grassCount * 6) {
+  while (grassPlaced < grassCount && grassAttempts < grassCount * 8) {
     grassAttempts++;
     const gx = x0 + 0.3 + grassRandom() * (size - 0.6);
     const gz = z0 + 0.3 + grassRandom() * (size - 0.6);
@@ -682,8 +686,8 @@ function buildVoxelChunk(cx, cz) {
     if (!cells.has(bucket)) cells.set(bucket, []);
     cells.get(bucket).push({ x: gx, z: gz });
 
-    const heightScale = 0.76 + grassRandom() * 0.78;
-    const widthScale = 0.88 + grassRandom() * 1.32;
+    const heightScale = 0.82 + grassRandom() * 0.72;
+    const widthScale = 1.05 + grassRandom() * 1.25;
     dummy.position.set(gx, 3.006, gz);
     dummy.scale.set(widthScale, heightScale, widthScale);
     dummy.rotation.set((grassRandom() - 0.5) * 0.13,
