@@ -61,7 +61,6 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.12;
 renderer.shadowMap.enabled = false;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.domElement.className = 'map-canvas';
 renderer.domElement.setAttribute('aria-label', 'Interactive Minecraft-style voxel world');
 app.prepend(renderer.domElement);
@@ -70,12 +69,6 @@ scene.add(new THREE.HemisphereLight(0xe8f5ff, 0x76634b, 1.65));
 const sun = new THREE.DirectionalLight(0xfff3dc, 2.6);
 sun.position.set(-45, 80, 35);
 sun.castShadow = false;
-sun.shadow.mapSize.set(512, 512);
-sun.shadow.camera.left = -140;
-sun.shadow.camera.right = 140;
-sun.shadow.camera.top = 140;
-sun.shadow.camera.bottom = -140;
-sun.shadow.bias = -0.00025;
 scene.add(sun);
 
 // Original VoxelCraft Plains biome: generated locally at runtime, with no external map dependency.
