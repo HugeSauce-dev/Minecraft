@@ -625,7 +625,15 @@ meadowGrassLoader.load(MEADOW_GRASS_MODEL_URL, (gltf) => {
   if (Array.isArray(meadowGrassMaterial)) meadowGrassMaterial = meadowGrassMaterial[0];
   meadowGrassMaterial.side = THREE.DoubleSide;
   meadowGrassMaterial.needsUpdate = true;
-  for (const chunk of voxelChunks.values()) addMeadowGrassToChunk(chunk);
+  for (const chunk of voxelChunks.values()) {
+    if (chunk.grass) {
+      worldRoot.remove(chunk.grass);
+      const grassIndex = chunk.meshes.indexOf(chunk.grass);
+      if (grassIndex >= 0) chunk.meshes.splice(grassIndex, 1);
+      chunk.grass = null;
+    }
+    addMeadowGrassToChunk(chunk);
+  }
 }, undefined, (error) => {
   console.warn('Meadow grass model could not be loaded; using fallback grass.', error);
 });
@@ -634,7 +642,7 @@ function addMeadowGrassToChunk(chunk) {
   const useModel = !!meadowGrassGeometry && !!meadowGrassMaterial;
   const geometry = useModel ? meadowGrassGeometry : fallbackGrassGeometry;
   const material = useModel ? meadowGrassMaterial : fallbackGrassMaterial;
-  const columns = useModel ? 13 : 13;
+  const columns = 13;
   const grassCount = columns * columns;
   const grass = new THREE.InstancedMesh(geometry, material, grassCount);
   grass.name = (useModel ? 'CC0 meadow grass model · ' : 'Fallback 3D grass · ')
@@ -660,9 +668,10 @@ function addMeadowGrassToChunk(chunk) {
       dummy.updateMatrix();
       grass.setMatrixAt(placed, dummy.matrix);
       if (useModel) {
-        const tint = new THREE.Color().setHSL(
-          0.22 + random() * 0.035, 0.22 + random() * 0.12,
-          0.42 + random() * 0.12
+        const tint = new THREE.Color().setRGB(
+          0.90 + random() * 0.12,
+          0.92 + random() * 0.10,
+          0.86 + random() * 0.12
         );
         grass.setColorAt(placed, tint);
       }
