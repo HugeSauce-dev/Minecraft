@@ -984,8 +984,12 @@ function animate(time = 0) {
   const turnDelta = Math.atan2(Math.sin(desiredFacing - player.rotation.y), Math.cos(desiredFacing - player.rotation.y));
   player.rotation.y += turnDelta * (1 - Math.exp(-12 * delta));
 
+  // Chunk generation must run before mapReady: the first spawn chunk is
+  // what changes mapReady to true. Keeping this outside the readiness guard
+  // prevents a startup deadlock where no chunk can ever be created.
+  if (worldRoot) updateVoxelChunks();
+
   if (mapReady) {
-    updateVoxelChunks();
     const groundY = terrainHeight(player.position.x, player.position.z);
     if (Number.isFinite(groundY)) {
       // Tiny gait bounce and idle breathing are layered over terrain-following feet.
