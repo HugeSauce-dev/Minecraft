@@ -115,8 +115,8 @@ function seededRandom(seed) {
 }
 
 function createPlainsGroundTextures(seed = 731942) {
-  // Seamless, seed-driven grass PBR maps. Kept at 256px for mobile memory/performance.
-  const size = 256;
+  // Seamless, seed-driven meadow PBR maps. 384px balances visible detail and mobile memory.
+  const size = 384;
   const random = seededRandom(seed >>> 0);
   const colorCanvas = document.createElement('canvas');
   const roughnessCanvas = document.createElement('canvas');
@@ -172,10 +172,10 @@ function createPlainsGroundTextures(seed = 731942) {
       const medium = noiseAt(u * 2 + 0.137, v * 2 + 0.271);
       const fine = noiseAt(u * 4 + 0.391, v * 4 + 0.113);
       const grain = noiseAt(u * 8 + 0.217, v * 8 + 0.457);
-      const height = 128 + broad * 25 + medium * 10 + fine * 4.5 + grain * 2;
+      const height = 128 + broad * 29 + medium * 12 + fine * 5.5 + grain * 2.5;
       const index = y * size + x;
       heights[index] = height;
-      const variation = broad * 27 + medium * 12 + fine * 6.5 + grain * 3;
+      const variation = broad * 32 + medium * 15 + fine * 8 + grain * 3.8;
       const p = index * 4;
       // Variegated meadow greens with subdued olive and straw undertones.
       colorData.data[p] = THREE.MathUtils.clamp(79 + variation * 0.95, 0, 255);
@@ -193,9 +193,9 @@ function createPlainsGroundTextures(seed = 731942) {
   roughnessCtx.putImageData(roughnessData, 0, 0);
 
   // Fine individual blades are drawn with wrapped copies at all tile edges.
-  const bladeColors = ['rgba(35,67,29,0.34)', 'rgba(135,151,66,0.42)',
-    'rgba(178,160,91,0.22)', 'rgba(55,86,34,0.38)'];
-  for (let i = 0; i < 1800; i++) {
+  const bladeColors = ['rgba(28,57,24,0.42)', 'rgba(139,157,72,0.48)',
+    'rgba(183,166,99,0.30)', 'rgba(55,86,34,0.46)', 'rgba(105,128,53,0.34)'];
+  for (let i = 0; i < 4200; i++) {
     const x = random() * size, y = random() * size;
     const length = 2.5 + random() * 7.5;
     const angle = -1.1 + random() * 2.2;
@@ -227,9 +227,9 @@ function createPlainsGroundTextures(seed = 731942) {
       const right = heights[y * size + (x + 1) % size];
       const up = heights[((y + size - 1) % size) * size + x];
       const down = heights[((y + 1) % size) * size + x];
-      const dx = (right - left) * 2.8;
-      const dy = (down - up) * 2.8;
-      const length = Math.hypot(dx, dy, 22) || 1;
+      const dx = (right - left) * 2.4;
+      const dy = (down - up) * 2.4;
+      const length = Math.hypot(dx, dy, 25) || 1;
       const p = (y * size + x) * 4;
       normalData.data[p] = Math.round(128 - dx / length * 127);
       normalData.data[p + 1] = Math.round(128 - dy / length * 127);
@@ -581,7 +581,7 @@ let voxelGroundTextures = createPlainsGroundTextures(worldSeed ^ 0x6d2b79f5);
 const voxelTerrainMaterial = new THREE.MeshStandardMaterial({
   map: voxelGroundTextures.colorTexture,
   normalMap: voxelGroundTextures.normalTexture,
-  normalScale: new THREE.Vector2(0.82, 0.82),
+  normalScale: new THREE.Vector2(0.68, 0.68),
   roughnessMap: voxelGroundTextures.roughnessTexture,
   roughness: 1,
   vertexColors: true,
@@ -655,10 +655,9 @@ function addMeadowGrassToChunk(chunk) {
   const useModel = !!meadowGrassGeometry && !!meadowGrassMaterial;
   const geometry = useModel ? meadowGrassGeometry : fallbackGrassGeometry;
   const material = useModel ? meadowGrassMaterial : fallbackGrassMaterial;
-  // A denser, irregularly scattered meadow: equal jitter on both axes
-  // prevents visible rows while keeping enough overlap to hide bare patches.
-  const columns = 14;
-  const grassCount = columns * columns;
+  // Seeded blue-noise-like placement removes the old visible 14x14 rows.
+  // Mild broad density fields form irregular meadow patches without empty chunk seams.
+  const grassCount = 224;
   const grass = new THREE.InstancedMesh(geometry, material, grassCount);
   grass.name = (useModel ? 'CC0 meadow grass model · ' : 'Fallback 3D grass · ')
     + voxelChunkKey(chunk.cx, chunk.cz);
@@ -667,20 +666,49 @@ function addMeadowGrassToChunk(chunk) {
   grass.receiveShadow = false;
   const random = voxelChunkRandom(chunk.cx + 104729, chunk.cz - 130363);
   const dummy = new THREE.Object3D();
-  const spacing = VOXEL_CHUNK_SIZE / columns;
+  const cellSize = 0.42;
+  const grid = new Map();
+  const accepted = [];
+  const minDistanceSq = 0.19;
+  let attempts = 0;
+  while (accepted.length < grassCount && attempts < grassCount * 12) {
+    attempts++;
+    const localX = 0.12 + random() * (VOXEL_CHUNK_SIZE - 0.24);
+    const localZ = 0.12 + random() * (VOXEL_CHUNK_SIZE - 0.24);
+    const gx = chunk.cx * VOXEL_CHUNK_SIZE + localX;
+    const gz = chunk.cz * VOXEL_CHUNK_SIZE + localZ;
+    const broad = Math.sin(gx * 0.19 + Math.sin(gz * 0.11) * 1.6)
+      * Math.cos(gz * 0.17 - Math.sin(gx * 0.09) * 1.3);
+    const fine = Math.sin(gx * 0.43 + gz * 0.31) * Math.cos(gz * 0.37 - gx * 0.23);
+    const patchDensity = 0.78 + broad * 0.13 + fine * 0.06;
+    if (random() > patchDensity) continue;
+    const cellX = Math.floor(localX / cellSize), cellZ = Math.floor(localZ / cellSize);
+    let crowded = false;
+    for (let oz = -1; oz <= 1 && !crowded; oz++) {
+      for (let ox = -1; ox <= 1 && !crowded; ox++) {
+        const nearby = grid.get((cellX + ox) + ',' + (cellZ + oz));
+        if (!nearby) continue;
+        for (const point of nearby) {
+          const dx = localX - point.x, dz = localZ - point.z;
+          if (dx * dx + dz * dz < minDistanceSq) { crowded = true; break; }
+        }
+      }
+    }
+    if (crowded) continue;
+    const bucketKey = cellX + ',' + cellZ;
+    if (!grid.has(bucketKey)) grid.set(bucketKey, []);
+    grid.get(bucketKey).push({x:localX,z:localZ});
+    accepted.push({x:gx,z:gz});
+  }
   let placed = 0;
-  for (let z = 0; z < columns; z++) {
-    for (let x = 0; x < columns; x++) {
-      const gx = chunk.cx * VOXEL_CHUNK_SIZE + (x + 0.5) * spacing
-        + (random() - 0.5) * spacing * 0.46;
-      const gz = chunk.cz * VOXEL_CHUNK_SIZE + (z + 0.5) * spacing
-        + (random() - 0.5) * spacing * 0.46;
-      const scale = useModel ? 2.02 + random() * 0.40 : 1.0;
-      const heightScale = useModel ? 0.82 + random() * 0.34 : 1.0;
+  for (const point of accepted) {
+      const gx = point.x, gz = point.z;
+      const scale = useModel ? 1.65 + random() * 0.88 : 1.0;
+      const heightScale = useModel ? 0.68 + random() * 0.66 : 1.0;
       dummy.position.set(gx, 3.006, gz);
       dummy.scale.set(scale, scale * heightScale, scale);
-      dummy.rotation.set((random() - 0.5) * 0.08,
-        random() * Math.PI * 2, (random() - 0.5) * 0.08);
+      dummy.rotation.set((random() - 0.5) * 0.16,
+        random() * Math.PI * 2, (random() - 0.5) * 0.16);
       dummy.updateMatrix();
       grass.setMatrixAt(placed, dummy.matrix);
       if (useModel) {
@@ -692,7 +720,6 @@ function addMeadowGrassToChunk(chunk) {
         grass.setColorAt(placed, tint);
       }
       placed++;
-    }
   }
   grass.count = placed;
   grass.instanceMatrix.needsUpdate = true;
@@ -722,8 +749,8 @@ function buildVoxelChunk(cx, cz) {
   const top = voxelTerrainHeight(x0 + 0.5, z0 + 0.5) + 1;
   const pos = [x0,top,z0, x0,top,z0+size, x0+size,top,z0+size, x0+size,top,z0];
   const col = [1,1,1, 1,1,1, 1,1,1, 1,1,1];
-  const uv = [x0/8,z0/8, x0/8,(z0+size)/8,
-    (x0+size)/8,(z0+size)/8, (x0+size)/8,z0/8];
+  const uv = [x0/12,z0/12, x0/12,(z0+size)/12,
+    (x0+size)/12,(z0+size)/12, (x0+size)/12,z0/12];
   const idx = [0,1,2, 0,2,3];
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
