@@ -257,33 +257,35 @@ function createPlainsGroundTextures(seed = 731942) {
   };
 }
 function createGrassTuftGeometry() {
-  // Seven broad, curved blades form a fuller three-dimensional meadow tuft.
+  // Nine individually curved blades fan in three dimensions for a fuller,
+  // less repetitive tuft silhouette when many instances overlap.
   const positions = [], uvs = [], colors = [], indices = [];
-  const bladeColors = [0x647d3c, 0x78904a, 0x526c35, 0x82964b, 0x5c7838, 0x718644, 0x8a9850];
-  for (let blade = 0; blade < 7; blade++) {
-    const angle = blade * 2.399963 + (blade % 3) * 0.17;
+  const bladeColors = [0x647d3c, 0x78904a, 0x526c35, 0x82964b, 0x5c7838,
+    0x718644, 0x8a9850, 0x58743a, 0x9a9b55];
+  for (let blade = 0; blade < 9; blade++) {
+    const angle = blade * 2.399963 + Math.sin(blade * 4.17) * 0.23;
     const dx = Math.cos(angle), dz = Math.sin(angle);
     const px = -dz, pz = dx;
     const base = positions.length / 3;
-    const height = 0.23 + ((blade * 7) % 5) * 0.034;
-    const width = 0.031 + (blade % 3) * 0.008;
-    const bendDirection = 0.045 + (blade % 4) * 0.018;
+    const height = 0.22 + ((blade * 11) % 7) * 0.027;
+    const width = 0.027 + (blade % 4) * 0.006;
+    const bendDirection = 0.055 + (blade % 5) * 0.016;
     const bladeColor = new THREE.Color(bladeColors[blade]);
-    for (let segment = 0; segment <= 4; segment++) {
-      const t = segment / 4;
+    for (let segment = 0; segment <= 5; segment++) {
+      const t = segment / 5;
       const bend = t * t * bendDirection;
-      const sideSway = Math.sin(t * Math.PI) * ((blade % 2) ? 0.024 : -0.019);
+      const sideSway = Math.sin(t * Math.PI) * ((blade % 2) ? 0.026 : -0.021);
       const centerX = dx * bend + px * sideSway;
       const centerZ = dz * bend + pz * sideSway;
-      const half = width * Math.pow(1 - t, 0.78) + 0.0007;
+      const half = width * Math.pow(1 - t, 0.82) + 0.0005;
       const y = height * t;
-      const shade = 0.72 + t * 0.29 + (blade % 2) * 0.035;
+      const shade = 0.70 + t * 0.32 + (blade % 3) * 0.025;
       positions.push(centerX - px * half, y, centerZ - pz * half);
       positions.push(centerX + px * half, y, centerZ + pz * half);
       uvs.push(0, t, 1, t);
       colors.push(bladeColor.r * shade, bladeColor.g * shade, bladeColor.b * shade);
       colors.push(bladeColor.r * shade, bladeColor.g * shade, bladeColor.b * shade);
-      if (segment < 4) {
+      if (segment < 5) {
         const v = base + segment * 2;
         indices.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
       }
@@ -673,36 +675,61 @@ function buildVoxelChunk(cx, cz) {
   worldRoot.add(mesh);
   terrainMeshes.push(mesh);
 
-  // Dense, naturally varied 3D meadow cover. Instances share one tuft mesh/material
-  // per chunk, avoiding thousands of separate objects and draw calls.
-  const grassCount = 820;
+  // Blue-noise-like placement avoids both random clumps and visible grid rows.
+  // A chunk-local seed keeps every generated world reproducible.
+  const grassCount = 1000;
   const grass = new THREE.InstancedMesh(voxelGrassGeometry, voxelGrassMaterial, grassCount);
-  grass.name = 'Instanced semi-realistic 3D grass · ' + key;
+  grass.name = 'Instanced natural 3D grass · ' + key;
   grass.frustumCulled = true;
   grass.castShadow = false;
   grass.receiveShadow = false;
   const dummy = new THREE.Object3D();
-  const grassPalette = [0x607b36, 0x718b40, 0x81964a, 0x526d31, 0x8c9b50, 0x687f3b, 0x9a9c55];
+  const grassPalette = [0x607b36, 0x718b40, 0x81964a, 0x526d31,
+    0x8c9b50, 0x687f3b, 0x9a9c55, 0x58743a, 0x778d45];
+  const grassSeed = (worldSeed ^ Math.imul(cx + 8191, 83492791)
+    ^ Math.imul(cz - 4093, 2971215073)) >>> 0;
+  const grassRandom = seededRandom(grassSeed);
+  const cellSize = 0.43;
+  const cells = new Map();
+  const cellKey = (x, z) => x + ',' + z;
+  const minSpacing = 0.19;
   let grassPlaced = 0;
   let grassAttempts = 0;
-  while (grassPlaced < grassCount && grassAttempts < grassCount * 3) {
+  while (grassPlaced < grassCount && grassAttempts < grassCount * 12) {
     grassAttempts++;
-    const gx = x0 + 0.35 + random() * (size - 0.7);
-    const gz = z0 + 0.35 + random() * (size - 0.7);
-    // Low-frequency irregular density creates loose patches and small clearings.
-    const patch = Math.sin(gx * 0.31 + Math.sin(gz * 0.19) * 1.7)
-      * Math.cos(gz * 0.27 - Math.sin(gx * 0.13) * 1.4);
-    // Keep nearly continuous coverage while retaining subtle loose meadow patches.
-    if (random() > 0.91 + patch * 0.035) continue;
-    const heightScale = 0.78 + random() * 0.72;
-    const widthScale = 0.95 + random() * 1.15;
+    const gx = x0 + 0.3 + grassRandom() * (size - 0.6);
+    const gz = z0 + 0.3 + grassRandom() * (size - 0.6);
+    const cellX = Math.floor((gx - x0) / cellSize);
+    const cellZ = Math.floor((gz - z0) / cellSize);
+    let tooClose = false;
+    for (let dz = -1; dz <= 1 && !tooClose; dz++) {
+      for (let dx = -1; dx <= 1 && !tooClose; dx++) {
+        const nearby = cells.get(cellKey(cellX + dx, cellZ + dz));
+        if (!nearby) continue;
+        for (const point of nearby) {
+          const ox = gx - point.x, oz = gz - point.z;
+          if (ox * ox + oz * oz < minSpacing * minSpacing) {
+            tooClose = true;
+            break;
+          }
+        }
+      }
+    }
+    if (tooClose) continue;
+    const bucket = cellKey(cellX, cellZ);
+    if (!cells.has(bucket)) cells.set(bucket, []);
+    cells.get(bucket).push({ x: gx, z: gz });
+
+    const heightScale = 0.76 + grassRandom() * 0.78;
+    const widthScale = 0.88 + grassRandom() * 1.32;
     dummy.position.set(gx, 3.006, gz);
     dummy.scale.set(widthScale, heightScale, widthScale);
-    dummy.rotation.set((random() - 0.5) * 0.10, random() * Math.PI * 2, (random() - 0.5) * 0.10);
+    dummy.rotation.set((grassRandom() - 0.5) * 0.13,
+      grassRandom() * Math.PI * 2, (grassRandom() - 0.5) * 0.13);
     dummy.updateMatrix();
     grass.setMatrixAt(grassPlaced, dummy.matrix);
-    const tint = new THREE.Color(grassPalette[Math.floor(random() * grassPalette.length)]);
-    tint.multiplyScalar(0.88 + random() * 0.22);
+    const tint = new THREE.Color(grassPalette[Math.floor(grassRandom() * grassPalette.length)]);
+    tint.multiplyScalar(0.84 + grassRandom() * 0.30);
     grass.setColorAt(grassPlaced, tint);
     grassPlaced++;
   }
