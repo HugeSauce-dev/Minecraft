@@ -257,35 +257,32 @@ function createPlainsGroundTextures(seed = 731942) {
   };
 }
 function createGrassTuftGeometry() {
-  // Nine individually curved blades fan in three dimensions for a fuller,
-  // less repetitive tuft silhouette when many instances overlap.
+  // Compact curved blades retain a 3D silhouette with fewer triangles per tuft.
   const positions = [], uvs = [], colors = [], indices = [];
-  const bladeColors = [0x647d3c, 0x78904a, 0x526c35, 0x82964b, 0x5c7838,
-    0x718644, 0x8a9850, 0x58743a, 0x9a9b55];
-  for (let blade = 0; blade < 9; blade++) {
-    const angle = blade * 2.399963 + Math.sin(blade * 4.17) * 0.23;
+  const bladeColors = [0x647d3c, 0x78904a, 0x526c35, 0x82964b, 0x5c7838];
+  for (let blade = 0; blade < 5; blade++) {
+    const angle = blade * 2.399963 + Math.sin(blade * 4.17) * 0.2;
     const dx = Math.cos(angle), dz = Math.sin(angle);
     const px = -dz, pz = dx;
     const base = positions.length / 3;
-    const height = 0.22 + ((blade * 11) % 7) * 0.027;
-    const width = 0.027 + (blade % 4) * 0.006;
-    const bendDirection = 0.055 + (blade % 5) * 0.016;
+    const height = 0.23 + ((blade * 7) % 5) * 0.032;
+    const width = 0.03 + (blade % 3) * 0.007;
+    const bendDirection = 0.06 + (blade % 3) * 0.018;
     const bladeColor = new THREE.Color(bladeColors[blade]);
-    for (let segment = 0; segment <= 5; segment++) {
-      const t = segment / 5;
+    for (let segment = 0; segment <= 3; segment++) {
+      const t = segment / 3;
       const bend = t * t * bendDirection;
-      const sideSway = Math.sin(t * Math.PI) * ((blade % 2) ? 0.026 : -0.021);
+      const sideSway = Math.sin(t * Math.PI) * ((blade % 2) ? 0.022 : -0.018);
       const centerX = dx * bend + px * sideSway;
       const centerZ = dz * bend + pz * sideSway;
-      const half = width * Math.pow(1 - t, 0.82) + 0.0005;
-      const y = height * t;
-      const shade = 0.70 + t * 0.32 + (blade % 3) * 0.025;
-      positions.push(centerX - px * half, y, centerZ - pz * half);
-      positions.push(centerX + px * half, y, centerZ + pz * half);
+      const half = width * Math.pow(1 - t, 0.82) + 0.0006;
+      const shade = 0.70 + t * 0.32 + (blade % 2) * 0.025;
+      positions.push(centerX - px * half, height * t, centerZ - pz * half);
+      positions.push(centerX + px * half, height * t, centerZ + pz * half);
       uvs.push(0, t, 1, t);
       colors.push(bladeColor.r * shade, bladeColor.g * shade, bladeColor.b * shade);
       colors.push(bladeColor.r * shade, bladeColor.g * shade, bladeColor.b * shade);
-      if (segment < 5) {
+      if (segment < 3) {
         const v = base + segment * 2;
         indices.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
       }
@@ -621,49 +618,14 @@ function buildVoxelChunk(cx, cz) {
   if (voxelChunks.has(key) || !worldRoot) return;
   const size = VOXEL_CHUNK_SIZE;
   const x0 = cx * size, z0 = cz * size;
-  const minY = -12;
-  const random = voxelChunkRandom(cx, cz);
-  const pos = [], col = [], uv = [], idx = [];
-  // Cache the 18×18 height sample grid (including a one-block border).
-  // Neighbor heights are reused for all four side checks instead of recomputing noise.
-  const stride = size + 2;
-  const heights = new Int16Array(stride * stride);
-  for(let gz=-1;gz<=size;gz++) {
-    for(let gx=-1;gx<=size;gx++) {
-      heights[(gz+1)*stride+(gx+1)] = voxelTerrainHeight(x0+gx+0.5,z0+gz+0.5)+1;
-    }
-  }
-  const quad = (verts, rgb) => {
-    const base = pos.length / 3;
-    for (const v of verts) {
-      pos.push(v[0], v[1], v[2]);
-      col.push(rgb[0], rgb[1], rgb[2]);
-      // World-space UVs keep the turf texture continuous across chunk seams.
-      uv.push(v[0] / 18, v[2] / 18);
-    }
-    idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
-  };
-  for (let z = z0; z < z0 + size; z++) {
-    for (let x = x0; x < x0 + size; x++) {
-      const localX=x-x0, localZ=z-z0;
-      const top = heights[(localZ+1)*stride+(localX+1)];
-      // One consistent grass color across every surface tile and streamed chunk.
-      quad([[x,top,z],[x,top,z+1],[x+1,top,z+1],[x+1,top,z]],
-        [1, 1, 1]);
-      const sides = [
-        { nx:x, nz:z-1, v:[[x,top,z],[x+1,top,z],[x+1,minY,z],[x,minY,z]] },
-        { nx:x+1, nz:z, v:[[x+1,top,z],[x+1,top,z+1],[x+1,minY,z+1],[x+1,minY,z]] },
-        { nx:x, nz:z+1, v:[[x+1,top,z+1],[x,top,z+1],[x,minY,z+1],[x+1,minY,z+1]] },
-        { nx:x-1, nz:z, v:[[x,top,z+1],[x,top,z],[x,minY,z],[x,minY,z+1]] }
-      ];
-      for (const side of sides) {
-        const neighbor = heights[(localZ + 1 + (side.nz-z))*stride + (localX + 1 + (side.nx-x))];
-        if (neighbor >= top) continue;
-        const wall = side.v.map((v, i) => i >= 2 ? [v[0], Math.max(minY, neighbor), v[2]] : v);
-        quad(wall, [0.27 + random() * 0.035, 0.19 + random() * 0.03, 0.105]);
-      }
-    }
-  }
+  // The active world is superflat, so one quad is the complete chunk surface.
+  // Avoid generating 256 identical block-top quads for every 16×16 chunk.
+  const top = voxelTerrainHeight(x0 + 0.5, z0 + 0.5) + 1;
+  const pos = [x0,top,z0, x0,top,z0+size, x0+size,top,z0+size, x0+size,top,z0];
+  const col = [1,1,1, 1,1,1, 1,1,1, 1,1,1];
+  const uv = [x0/18,z0/18, x0/18,(z0+size)/18,
+    (x0+size)/18,(z0+size)/18, (x0+size)/18,z0/18];
+  const idx = [0,1,2, 0,2,3];
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
@@ -677,7 +639,7 @@ function buildVoxelChunk(cx, cz) {
 
   // Blue-noise-like placement avoids both random clumps and visible grid rows.
   // A chunk-local seed keeps every generated world reproducible.
-  const grassCount = 1000;
+  const grassCount = 300;
   const grass = new THREE.InstancedMesh(voxelGrassGeometry, voxelGrassMaterial, grassCount);
   grass.name = 'Instanced natural 3D grass · ' + key;
   grass.frustumCulled = true;
@@ -689,13 +651,13 @@ function buildVoxelChunk(cx, cz) {
   const grassSeed = (worldSeed ^ Math.imul(cx + 8191, 83492791)
     ^ Math.imul(cz - 4093, 2971215073)) >>> 0;
   const grassRandom = seededRandom(grassSeed);
-  const cellSize = 0.43;
+  const cellSize = 0.5;
   const cells = new Map();
   const cellKey = (x, z) => x + ',' + z;
-  const minSpacing = 0.19;
+  const minSpacing = 0.23;
   let grassPlaced = 0;
   let grassAttempts = 0;
-  while (grassPlaced < grassCount && grassAttempts < grassCount * 12) {
+  while (grassPlaced < grassCount && grassAttempts < grassCount * 6) {
     grassAttempts++;
     const gx = x0 + 0.3 + grassRandom() * (size - 0.6);
     const gz = z0 + 0.3 + grassRandom() * (size - 0.6);
