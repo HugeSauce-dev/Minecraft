@@ -581,7 +581,7 @@ let voxelGroundTextures = createPlainsGroundTextures(worldSeed ^ 0x6d2b79f5);
 const voxelTerrainMaterial = new THREE.MeshStandardMaterial({
   map: voxelGroundTextures.colorTexture,
   normalMap: voxelGroundTextures.normalTexture,
-  normalScale: new THREE.Vector2(0.68, 0.68),
+  normalScale: new THREE.Vector2(0.42, 0.42),
   roughnessMap: voxelGroundTextures.roughnessTexture,
   roughness: 1,
   vertexColors: true,
@@ -655,7 +655,9 @@ function addMeadowGrassToChunk(chunk) {
   const useModel = !!meadowGrassGeometry && !!meadowGrassMaterial;
   const geometry = useModel ? meadowGrassGeometry : fallbackGrassGeometry;
   const material = useModel ? meadowGrassMaterial : fallbackGrassMaterial;
-  const columns = 13;
+  // A denser, irregularly scattered meadow: equal jitter on both axes
+  // prevents visible rows while keeping enough overlap to hide bare patches.
+  const columns = 14;
   const grassCount = columns * columns;
   const grass = new THREE.InstancedMesh(geometry, material, grassCount);
   grass.name = (useModel ? 'CC0 meadow grass model · ' : 'Fallback 3D grass · ')
@@ -670,21 +672,22 @@ function addMeadowGrassToChunk(chunk) {
   for (let z = 0; z < columns; z++) {
     for (let x = 0; x < columns; x++) {
       const gx = chunk.cx * VOXEL_CHUNK_SIZE + (x + 0.5) * spacing
-        + (random() - 0.5) * 0.44;
+        + (random() - 0.5) * spacing * 0.46;
       const gz = chunk.cz * VOXEL_CHUNK_SIZE + (z + 0.5) * spacing
-        + (random() - 0.5) * 0.16;
-      const scale = useModel ? 1.76 + random() * 0.18 : 1.0;
+        + (random() - 0.5) * spacing * 0.46;
+      const scale = useModel ? 1.62 + random() * 0.32 : 1.0;
+      const heightScale = useModel ? 0.86 + random() * 0.28 : 1.0;
       dummy.position.set(gx, 3.006, gz);
-      dummy.scale.setScalar(scale);
+      dummy.scale.set(scale, scale * heightScale, scale);
       dummy.rotation.set((random() - 0.5) * 0.08,
         random() * Math.PI * 2, (random() - 0.5) * 0.08);
       dummy.updateMatrix();
       grass.setMatrixAt(placed, dummy.matrix);
       if (useModel) {
         const tint = new THREE.Color().setRGB(
-          0.90 + random() * 0.12,
-          0.92 + random() * 0.10,
-          0.86 + random() * 0.12
+          0.84 + random() * 0.20,
+          0.88 + random() * 0.18,
+          0.78 + random() * 0.20
         );
         grass.setColorAt(placed, tint);
       }
