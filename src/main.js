@@ -520,6 +520,7 @@ const VOXEL_KEEP_RADIUS = 3;
 const voxelChunks = new Map();
 const voxelChunkQueue = [];
 let lastChunkCenterKey = '';
+let voxelGroundTextureSeed = worldSeed;
 let voxelGroundTextures = createPlainsGroundTextures(worldSeed ^ 0x6d2b79f5);
 const voxelTerrainMaterial = new THREE.MeshStandardMaterial({
   map: voxelGroundTextures.colorTexture,
@@ -533,9 +534,11 @@ const voxelTerrainMaterial = new THREE.MeshStandardMaterial({
   side: THREE.DoubleSide
 });
 function updateVoxelGroundTextures(seed) {
+  if (seed === voxelGroundTextureSeed) return;
   const next = createPlainsGroundTextures((seed ^ 0x6d2b79f5) >>> 0);
   const previous = voxelGroundTextures;
   voxelGroundTextures = next;
+  voxelGroundTextureSeed = seed;
   voxelTerrainMaterial.map = next.colorTexture;
   voxelTerrainMaterial.normalMap = next.normalTexture;
   voxelTerrainMaterial.roughnessMap = next.roughnessTexture;
