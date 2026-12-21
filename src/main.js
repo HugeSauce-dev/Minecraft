@@ -620,7 +620,20 @@ meadowGrassLoader.load(MEADOW_GRASS_MODEL_URL, (gltf) => {
     console.warn('Meadow grass GLB loaded without a mesh; using fallback grass.');
     return;
   }
-  meadowGrassGeometry = sourceMesh.geometry;
+  // Bake the GLB node transforms into a centered, ground-aligned shared geometry.
+  // This keeps instanced copies correctly placed even if the source mesh is nested.
+  sourceMesh.updateWorldMatrix(true, false);
+  meadowGrassGeometry = sourceMesh.geometry.clone();
+  meadowGrassGeometry.applyMatrix4(sourceMesh.matrixWorld);
+  meadowGrassGeometry.computeBoundingBox();
+  const meadowBounds = meadowGrassGeometry.boundingBox;
+  meadowGrassGeometry.translate(
+    -(meadowBounds.min.x + meadowBounds.max.x) * 0.5,
+    -meadowBounds.min.y,
+    -(meadowBounds.min.z + meadowBounds.max.z) * 0.5
+  );
+  meadowGrassGeometry.computeBoundingBox();
+  meadowGrassGeometry.computeBoundingSphere();
   meadowGrassMaterial = sourceMesh.material;
   if (Array.isArray(meadowGrassMaterial)) meadowGrassMaterial = meadowGrassMaterial[0];
   meadowGrassMaterial.side = THREE.DoubleSide;
@@ -657,7 +670,7 @@ function addMeadowGrassToChunk(chunk) {
   for (let z = 0; z < columns; z++) {
     for (let x = 0; x < columns; x++) {
       const gx = chunk.cx * VOXEL_CHUNK_SIZE + (x + 0.5) * spacing
-        + (random() - 0.5) * 0.16;
+        + (random() - 0.5) * 0.44;
       const gz = chunk.cz * VOXEL_CHUNK_SIZE + (z + 0.5) * spacing
         + (random() - 0.5) * 0.16;
       const scale = useModel ? 1.76 + random() * 0.18 : 1.0;
