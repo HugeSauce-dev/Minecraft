@@ -4,8 +4,6 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import './style.css';
 
 let worldSeed = 20261220;
-let worldNoiseOffsetX = 0;
-let worldNoiseOffsetZ = 0;
 let activeWorldName = 'New World';
 let worldRoot = null;
 
@@ -81,26 +79,8 @@ sun.shadow.bias = -0.00025;
 scene.add(sun);
 
 // Original VoxelCraft Plains biome: generated locally at runtime, with no external map dependency.
-const mapObstacles = [];
 let player = null;
-const terrainMeshes = [];
-let terrainBounds = null;
 let mapReady = false;
-const terrainRaycaster = new THREE.Raycaster();
-const terrainDown = new THREE.Vector3(0, -1, 0);
-
-function plainsHeight(x, z) {
-  const sx = x + worldNoiseOffsetX;
-  const sz = z + worldNoiseOffsetZ;
-  const broad = Math.sin(sx * 0.010 + Math.sin(sz * 0.007) * 0.8) * 2.15
-    + Math.cos(sz * 0.013 - sx * 0.006) * 1.45;
-  const medium = Math.sin((sx + sz * 0.72) * 0.026) * 0.62
-    + Math.cos((sx * 0.65 - sz) * 0.031) * 0.38;
-  const fine = Math.sin(sx * 0.085 + Math.cos(sz * 0.071)) * 0.10
-    + Math.cos(sz * 0.093 - sx * 0.052) * 0.08;
-  return 1.1 + broad + medium + fine;
-}
-
 function terrainHeight(x, z) {
   if (!mapReady) return null;
   // The collision surface is the exact top face of the generated voxel column.
@@ -304,267 +284,6 @@ function createGrassTuftGeometry() {
   return geometry;
 }
 
-function createMountainRockTextures(seed) {
-  // Layered, weathered stone: broad mineral mottling, fractured rock plates,
-  // fine grains and branching fissures. Generated locally for offline/mobile play.
-  const size = 512;
-  const random = seededRandom(seed);
-  const colorCanvas = document.createElement('canvas');
-  colorCanvas.width = colorCanvas.height = size;
-  const ctx = colorCanvas.getContext('2d', { alpha: false });
-  const palette = ['#77766f', '#85847b', '#969184', '#696d69', '#777d78',
-    '#a29b8d', '#625f59', '#8b8172', '#72716b', '#aaa18f'];
-  ctx.fillStyle = '#817e75';
-  ctx.fillRect(0, 0, size, size);
-
-  // Broad, overlapping mineral/weathering clouds.
-  for (let i = 0; i < 420; i++) {
-    const x = random() * size, y = random() * size;
-    const radius = 8 + random() * 58;
-    const tone = palette[Math.floor(random() * palette.length)];
-    const gradient = ctx.createRadialGradient(x, y, 1, x, y, radius);
-    gradient.addColorStop(0, tone);
-    gradient.addColorStop(1, 'rgba(90,88,80,0)');
-    ctx.globalAlpha = 0.12 + random() * 0.22;
-    ctx.fillStyle = gradient;
-    ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
-  }
-
-  // Angular, overlapping rock plates with subtle lighter and darker facets.
-  for (let i = 0; i < 780; i++) {
-    const x = random() * size, y = random() * size;
-    const rx = 5 + random() * 34, ry = 3 + random() * 20;
-    const sides = 5 + Math.floor(random() * 4);
-    const angle = random() * Math.PI * 2;
-    ctx.beginPath();
-    for (let p = 0; p < sides; p++) {
-      const a = angle + p / sides * Math.PI * 2;
-      const wobble = 0.68 + random() * 0.58;
-      const px = x + Math.cos(a) * rx * wobble;
-      const py = y + Math.sin(a) * ry * wobble;
-      if (p === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-    }
-    ctx.closePath();
-    ctx.globalAlpha = 0.13 + random() * 0.2;
-    ctx.fillStyle = palette[Math.floor(random() * palette.length)];
-    ctx.fill();
-    ctx.globalAlpha = 0.08 + random() * 0.1;
-    ctx.strokeStyle = random() > 0.5 ? '#d0c7b5' : '#383a37';
-    ctx.lineWidth = 0.5 + random() * 1.4;
-    ctx.stroke();
-  }
-
-  // Irregular sediment seams and weathered vertical mineral streaks.
-  for (let band = 0; band < 34; band++) {
-    let y = random() * size;
-    ctx.globalAlpha = 0.045 + random() * 0.09;
-    ctx.strokeStyle = random() > 0.48 ? '#d4cbb9' : '#343633';
-    ctx.lineWidth = 1 + random() * 4;
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    for (let x = 0; x <= size; x += 16) {
-      y += (random() - 0.5) * 5;
-      ctx.lineTo(x, y + Math.sin(x * 0.018 + band) * 3);
-    }
-    ctx.stroke();
-  }
-  for (let i = 0; i < 95; i++) {
-    const x = random() * size, y = random() * size;
-    const length = 12 + random() * 90;
-    ctx.globalAlpha = 0.035 + random() * 0.07;
-    ctx.strokeStyle = random() > 0.5 ? '#d4c9b5' : '#343633';
-    ctx.lineWidth = 1 + random() * 5;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.bezierCurveTo(x + (random() - 0.5) * 18, y + length * 0.3,
-      x + (random() - 0.5) * 22, y + length * 0.7,
-      x + (random() - 0.5) * 14, y + length);
-    ctx.stroke();
-  }
-
-  // Fine mineral grains, pores and tiny inclusions.
-  for (let i = 0; i < 18000; i++) {
-    const x = random() * size, y = random() * size;
-    ctx.globalAlpha = 0.08 + random() * 0.22;
-    ctx.fillStyle = random() > 0.52 ? '#d7cfbd' : '#343936';
-    const w = 0.35 + random() * 1.35;
-    ctx.fillRect(x, y, w, w * (0.5 + random() * 1.8));
-  }
-  ctx.globalAlpha = 1;
-  const colorTexture = new THREE.CanvasTexture(colorCanvas);
-  colorTexture.colorSpace = THREE.SRGBColorSpace;
-  colorTexture.wrapS = colorTexture.wrapT = THREE.RepeatWrapping;
-  colorTexture.repeat.set(2.2, 1.8);
-  colorTexture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
-  colorTexture.generateMipmaps = true;
-
-  // Height detail combines coarse fractured plates with fine pitting.
-  const bumpCanvas = document.createElement('canvas');
-  bumpCanvas.width = bumpCanvas.height = size;
-  const bumpCtx = bumpCanvas.getContext('2d', { alpha: false });
-  bumpCtx.fillStyle = '#808080';
-  bumpCtx.fillRect(0, 0, size, size);
-  for (let i = 0; i < 1050; i++) {
-    const x = random() * size, y = random() * size;
-    const radius = 2 + random() * 24;
-    const shade = Math.floor(105 + random() * 65);
-    bumpCtx.globalAlpha = 0.18 + random() * 0.34;
-    bumpCtx.fillStyle = `rgb(${shade},${shade},${shade})`;
-    bumpCtx.beginPath();
-    bumpCtx.ellipse(x, y, radius, radius * (0.35 + random() * 0.65),
-      random() * Math.PI, 0, Math.PI * 2);
-    bumpCtx.fill();
-  }
-  for (let i = 0; i < 12500; i++) {
-    const x = random() * size, y = random() * size;
-    const shade = Math.floor(75 + random() * 120);
-    bumpCtx.globalAlpha = 0.3;
-    bumpCtx.fillStyle = `rgb(${shade},${shade},${shade})`;
-    const w = 0.5 + random() * 2;
-    bumpCtx.fillRect(x, y, w, w * (0.5 + random() * 1.5));
-  }
-  bumpCtx.globalAlpha = 1;
-  const bumpTexture = new THREE.CanvasTexture(bumpCanvas);
-  bumpTexture.wrapS = bumpTexture.wrapT = THREE.RepeatWrapping;
-  bumpTexture.repeat.copy(colorTexture.repeat);
-  bumpTexture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
-  return { colorTexture, bumpTexture };
-}
-
-function addCornerMountains(world) {
-  const placement = seededRandom(worldSeed ^ 0x5f3759df);
-  const mountainSpecs = [
-    { x: -72 - placement() * 18, z: -72 - placement() * 18, radius: 39 + placement() * 10, height: 38 + placement() * 16, seed: (worldSeed ^ 811) >>> 0 },
-    { x: 72 + placement() * 18, z: 72 + placement() * 18, radius: 37 + placement() * 10, height: 34 + placement() * 15, seed: (worldSeed ^ 1927) >>> 0 }
-  ];
-  for (const spec of mountainSpecs) {
-    // The terrain mesh is generated directly from plainsHeight(), so sampling
-    // that same deterministic function avoids thousands of expensive raycasts
-    // against the 51,200-triangle ground mesh during mobile map startup.
-    const centerGroundY = plainsHeight(spec.x, spec.z);
-    if (!Number.isFinite(centerGroundY)) throw new Error('Mountain base could not sample the walkable ground');
-    const random = seededRandom(spec.seed ^ worldSeed);
-    const rings = 18;
-    const segments = 48;
-    const positions = [];
-    const uvs = [];
-    const colors = [];
-    const indices = [];
-    const color = new THREE.Color();
-    const angular = Array.from({ length: segments }, () => 0.82 + random() * 0.36);
-    const phase = random() * Math.PI * 2;
-    for (let ring = 0; ring <= rings; ring++) {
-      const t = ring / rings;
-      const radiusFactor = t;
-      for (let segment = 0; segment <= segments; segment++) {
-        const angle = (segment / segments) * Math.PI * 2;
-        const aIndex = segment % segments;
-        const ridge = angular[aIndex];
-        const irregularRadius = spec.radius * radiusFactor * (1 + 0.045 * Math.sin(angle * 7 + phase) + 0.025 * Math.cos(angle * 11));
-        const x = Math.cos(angle) * irregularRadius;
-        const z = Math.sin(angle) * irregularRadius;
-        // Ground vertices use this exact height function; matching it keeps
-        // the mountain skirt seated on the terrain without costly raycasts.
-        const worldX = spec.x + x;
-        const worldZ = spec.z + z;
-        const terrainOffset = plainsHeight(worldX, worldZ) - centerGroundY;
-        const broadPeak = Math.pow(Math.max(0, 1 - t), 1.18) * spec.height;
-        const rockyVariation = (Math.sin(angle * 5 + phase) * 2.4
-          + Math.cos(angle * 9 - phase) * 1.15) * Math.sin(Math.PI * t) * Math.pow(1 - t, 0.35);
-        const cliffSteps = Math.sin(t * 31 + angle * 3) * 0.75 * Math.sin(Math.PI * t);
-        const y = terrainOffset + broadPeak * (0.9 + 0.1 * ridge) + rockyVariation + cliffSteps;
-        positions.push(x, y, z);
-        uvs.push(segment / segments, ring / rings);
-        const shade = THREE.MathUtils.clamp(0.72 + (y / spec.height) * 0.22
-          + Math.sin(angle * 6 + t * 22) * 0.045, 0.56, 1.0);
-        color.setRGB(0.84 * shade, 0.85 * shade, 0.82 * shade);
-        colors.push(color.r, color.g, color.b);
-        if (ring < rings && segment < segments) {
-          const a = ring * (segments + 1) + segment;
-          const b = a + segments + 1;
-          indices.push(a, b, a + 1, a + 1, b, b + 1);
-        }
-      }
-    }
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-    geometry.setIndex(indices);
-    geometry.computeVertexNormals();
-    const rockTextures = createMountainRockTextures(spec.seed + 44);
-    const rock = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
-      map: rockTextures.colorTexture,
-      bumpMap: rockTextures.bumpTexture,
-      bumpScale: 0.24,
-      color: 0xffffff,
-      vertexColors: true,
-      roughness: 1,
-      metalness: 0,
-      flatShading: true,
-      side: THREE.DoubleSide
-    }));
-    rock.name = '3D corner mountain';
-    rock.position.set(spec.x, centerGroundY, spec.z);
-    rock.castShadow = false;
-    rock.receiveShadow = true;
-    world.add(rock);
-    // Expand the raycast bounds upward to include the mountain peaks; otherwise
-    // terrain sampling would begin below the upper slopes and miss them.
-    if (terrainBounds) terrainBounds.expandByObject(rock);
-    // Register the mountain mesh as walkable terrain so ground-height raycasts
-    // follow its real slopes instead of treating the whole peak as a blocked circle.
-    terrainMeshes.push(rock);
-  }
-}
-function addGrassGroundCover(world, random) {
-  // Dense but single-draw-call grass. Multi-scale clustering creates irregular
-  // meadows and small open patches instead of a uniform grid or even scatter.
-  const count = 9200;
-  const geometry = createGrassTuftGeometry();
-  const material = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    vertexColors: true,
-    roughness: 1,
-    metalness: 0,
-    side: THREE.DoubleSide
-  });
-  const grass = new THREE.InstancedMesh(geometry, material, count);
-  grass.name = 'Mobile optimized 3D grass ground cover';
-  const dummy = new THREE.Object3D();
-  const palette = [0x647d3b, 0x718844, 0x80934b, 0x526d34, 0x8b9a52,
-    0x5a7438, 0x74864a, 0x465f30, 0x96a45a];
-  let placed = 0;
-  let attempts = 0;
-  while (placed < count && attempts < count * 5) {
-    attempts++;
-    const x = (random() - 0.5) * (WORLD_SIZE - 14);
-    const z = (random() - 0.5) * (WORLD_SIZE - 14);
-    // Overlapping low-frequency fields make loose clumps, not obvious circles.
-    const broad = Math.sin(x * 0.047 + Math.sin(z * 0.031) * 1.7)
-      * Math.cos(z * 0.052 - Math.sin(x * 0.026) * 1.4);
-    const fine = Math.sin(x * 0.19 + z * 0.13) * Math.cos(z * 0.17 - x * 0.11);
-    const density = 0.48 + broad * 0.22 + fine * 0.09;
-    if (random() > density) continue;
-    const heightScale = 0.72 + random() * 0.78;
-    const widthScale = 0.72 + random() * 0.9;
-    dummy.position.set(x, plainsHeight(x, z) + 0.018, z);
-    dummy.scale.set(widthScale, heightScale, widthScale);
-    dummy.rotation.set((random() - 0.5) * 0.12, random() * Math.PI * 2, (random() - 0.5) * 0.12);
-    dummy.updateMatrix();
-    grass.setMatrixAt(placed, dummy.matrix);
-    const tint = new THREE.Color(palette[Math.floor(random() * palette.length)]);
-    tint.multiplyScalar(0.86 + random() * 0.25);
-    grass.setColorAt(placed, tint);
-    placed++;
-  }
-  grass.count = placed;
-  grass.instanceMatrix.needsUpdate = true;
-  if (grass.instanceColor) grass.instanceColor.needsUpdate = true;
-  grass.frustumCulled = true;
-  world.add(grass);
-}
-
 function voxelTerrainHeight(x, z) {
   // Superflat world: every terrain column uses the same fixed block height.
   // Keeping this deterministic height function preserves chunk streaming,
@@ -730,11 +449,6 @@ function addMeadowGrassToChunk(chunk) {
   chunk.meshes.push(grass);
   worldRoot.add(grass);
 }
-const voxelBlockGeometry = new THREE.BoxGeometry(1,1,1);
-const voxelTrunkMaterial = new THREE.MeshStandardMaterial({color:0x76502e,roughness:1,flatShading:true});
-const voxelLeafMaterial = new THREE.MeshStandardMaterial({color:0x477b38,roughness:1,flatShading:true});
-const voxelStoneMaterial = new THREE.MeshStandardMaterial({color:0x85877f,roughness:1,flatShading:true});
-
 function voxelChunkKey(cx, cz) { return cx + ',' + cz; }
 function voxelChunkRandom(cx, cz) {
   const mixed = (worldSeed ^ Math.imul(cx, 73856093) ^ Math.imul(cz, 19349663)) >>> 0;
@@ -763,13 +477,10 @@ function buildVoxelChunk(cx, cz) {
   const mesh = new THREE.Mesh(geometry, voxelTerrainMaterial);
   mesh.name = 'Voxel terrain chunk ' + key;
   worldRoot.add(mesh);
-  terrainMeshes.push(mesh);
 
   const chunk = {cx, cz, meshes:[mesh], grass:null};
   voxelChunks.set(key, chunk);
   addMeadowGrassToChunk(chunk);
-  terrainBounds = terrainBounds || new THREE.Box3();
-  terrainBounds.expandByObject(mesh);
 }
 
 function updateVoxelChunks() {
@@ -805,11 +516,6 @@ function updateVoxelChunks() {
   for(const [key,chunk] of voxelChunks) {
     if(Math.abs(chunk.cx-cx)>VOXEL_KEEP_RADIUS || Math.abs(chunk.cz-cz)>VOXEL_KEEP_RADIUS) {
       worldRoot.remove(...chunk.meshes);
-      // Terrain geometry is unique to this chunk; block geometry/materials are shared.
-      chunk.meshes[0].geometry.dispose();
-      const terrainIndex=terrainMeshes.indexOf(chunk.meshes[0]);
-      if(terrainIndex>=0) terrainMeshes.splice(terrainIndex,1);
-      for(let i=mapObstacles.length-1;i>=0;i--) if(mapObstacles[i].key===key) mapObstacles.splice(i,1);
       voxelChunks.delete(key);
     }
   }
@@ -848,9 +554,6 @@ function loadVoxelWorld(seed = worldSeed, worldName = activeWorldName) {
   voxelChunks.clear();
   voxelChunkQueue.length=0;
   lastChunkCenterKey='';
-  terrainMeshes.length=0;
-  mapObstacles.length=0;
-  terrainBounds=null;
   mapReady=false;
   player.visible=false;
   player.position.set(0.5,voxelTerrainHeight(0.5,0.5),0.5);
@@ -858,7 +561,6 @@ function loadVoxelWorld(seed = worldSeed, worldName = activeWorldName) {
   const title=document.querySelector('.world-title');
   if(title) title.textContent=activeWorldName;
   if(status) status.textContent='Generating spawn chunks…';
-  updateVoxelChunks(true);
 }
 
 // Detailed, mobile-optimized human character with layered outdoor clothing and equipment.
@@ -1123,16 +825,6 @@ let distance = 10.5;
 let firstPerson = false;
 const viewToggle = document.querySelector('.view-toggle');
 
-function canOccupyMapPosition(x, z) {
-  const playerRadius = 0.38;
-  return mapObstacles.every(obstacle => {
-    const dx = x - obstacle.x;
-    const dz = z - obstacle.z;
-    const minimum = playerRadius + obstacle.radius;
-    return dx * dx + dz * dz >= minimum * minimum;
-  });
-}
-
 function updateCamera() {
   if (firstPerson) {
     camera.position.set(player.position.x, player.position.y + 1.58, player.position.z);
@@ -1188,15 +880,11 @@ newWorldButton?.addEventListener('click', () => {
 });
 
 const pointers = new Map();
-let lastX = 0;
-let lastY = 0;
 let lastPinch = 0;
 
 renderer.domElement.addEventListener('pointerdown', (event) => {
   renderer.domElement.setPointerCapture(event.pointerId);
   pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-  lastX = event.clientX;
-  lastY = event.clientY;
   if (pointers.size === 2) {
     const pts = [...pointers.values()];
     lastPinch = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
@@ -1295,8 +983,8 @@ function animate(time = 0) {
     const speed = 4.4 * Math.min(1, moveLength);
     const nextX = player.position.x + (moveX / magnitude) * speed * delta;
     const nextZ = player.position.z + (moveZ / magnitude) * speed * delta;
-    if (canOccupyMapPosition(nextX, player.position.z)) player.position.x = nextX;
-    if (canOccupyMapPosition(player.position.x, nextZ)) player.position.z = nextZ;
+    player.position.x = nextX;
+    player.position.z = nextZ;
     desiredFacing = Math.atan2(moveX, moveZ);
   }
   // Smooth turns instead of snapping the whole character to a new heading.
