@@ -23,6 +23,11 @@ if (!bundleText.includes('Voxel terrain chunk') ||
     !bundleText.includes('World ready')) {
   throw new Error('Built game bundle is missing voxel chunk generation or world loading states');
 }
+if (!bundleText.includes('normalMap') ||
+    !bundleText.includes('roughnessMap') ||
+    !bundleText.includes('normalScale')) {
+  throw new Error('Built game bundle is missing the grass PBR surface maps');
+}
 if (!html.includes('Create New World')) {
   throw new Error('Built game HTML is missing the world creation screen');
 }
