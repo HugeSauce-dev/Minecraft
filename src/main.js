@@ -116,19 +116,16 @@ function seededRandom(seed) {
 
 function createPlainsGroundTextures(seed = 731942) {
   // Seeded, seamless turf PBR maps. Generated locally so world creation works offline.
-  const size = 512;
+  const size = 256;
   const random = seededRandom(seed >>> 0);
   const colorCanvas = document.createElement('canvas');
-  const heightCanvas = document.createElement('canvas');
   const roughnessCanvas = document.createElement('canvas');
-  for (const canvas of [colorCanvas, heightCanvas, roughnessCanvas]) {
+  for (const canvas of [colorCanvas, roughnessCanvas]) {
     canvas.width = canvas.height = size;
   }
   const colorCtx = colorCanvas.getContext('2d', { alpha: false });
-  const heightCtx = heightCanvas.getContext('2d', { alpha: false });
   const roughnessCtx = roughnessCanvas.getContext('2d', { alpha: false });
   const colorData = colorCtx.createImageData(size, size);
-  const heightData = heightCtx.createImageData(size, size);
   const roughnessData = roughnessCtx.createImageData(size, size);
   const phaseX = random() * Math.PI * 2;
   const phaseY = random() * Math.PI * 2;
@@ -164,10 +161,9 @@ function createPlainsGroundTextures(seed = 731942) {
 
   // Fine short blade marks are baked into the color and height maps, not separate meshes.
   colorCtx.putImageData(colorData, 0, 0);
-  heightCtx.putImageData(heightData, 0, 0);
   roughnessCtx.putImageData(roughnessData, 0, 0);
   const tones = ['#78934b', '#536f3b', '#91a35b', '#405b32', '#a1a66a', '#607c40'];
-  for (let i = 0; i < 24000; i++) {
+  for (let i = 0; i < 9000; i++) {
     const x = random() * size, y = random() * size;
     const angle = random() * Math.PI;
     const length = 1.5 + random() * 5.5;
