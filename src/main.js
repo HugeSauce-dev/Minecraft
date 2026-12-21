@@ -114,58 +114,114 @@ function seededRandom(seed) {
   };
 }
 
-function createPlainsGroundTexture() {
-  // Seamless, mobile-sized turf atlas: layered organic patches and fine blade-like marks.
+function createPlainsGroundTextures(seed = 731942) {
+  // Seeded, seamless turf PBR maps. Generated locally so world creation works offline.
   const size = 512;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const ctx = canvas.getContext('2d', { alpha: false });
-  const random = seededRandom(731942);
-  ctx.fillStyle = '#526b3d';
-  ctx.fillRect(0, 0, size, size);
-  const tones = ['#647b46', '#49643a', '#74864c', '#3f5934', '#899455', '#566d3d', '#6c8045', '#a0a16a'];
-  // Soft overlapping mottling avoids a tiled or painted-flat appearance.
-  for (let i = 0; i < 1800; i++) {
-    const x = random() * size, y = random() * size;
-    const radius = 3 + random() * 25;
-    const gradient = ctx.createRadialGradient(x, y, 0, x, y, radius);
-    gradient.addColorStop(0, tones[Math.floor(random() * tones.length)] + '99');
-    gradient.addColorStop(1, 'rgba(70,91,49,0)');
-    ctx.fillStyle = gradient;
-    ctx.fillRect(x-radius, y-radius, radius*2, radius*2);
+  const random = seededRandom(seed >>> 0);
+  const colorCanvas = document.createElement('canvas');
+  const heightCanvas = document.createElement('canvas');
+  const roughnessCanvas = document.createElement('canvas');
+  for (const canvas of [colorCanvas, heightCanvas, roughnessCanvas]) {
+    canvas.width = canvas.height = size;
   }
-  // Tiny directional strokes suggest dense short grass without adding geometry.
-  for (let i = 0; i < 42000; i++) {
+  const colorCtx = colorCanvas.getContext('2d', { alpha: false });
+  const heightCtx = heightCanvas.getContext('2d', { alpha: false });
+  const roughnessCtx = roughnessCanvas.getContext('2d', { alpha: false });
+  const colorData = colorCtx.createImageData(size, size);
+  const heightData = heightCtx.createImageData(size, size);
+  const roughnessData = roughnessCtx.createImageData(size, size);
+  const phaseX = random() * Math.PI * 2;
+  const phaseY = random() * Math.PI * 2;
+  const heights = new Float32Array(size * size);
+
+  // Periodic multi-scale fields prevent visible seams when chunks meet or textures repeat.
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = x / size * Math.PI * 2;
+      const v = y / size * Math.PI * 2;
+      const broad = Math.sin(u * 3 + Math.sin(v * 2 + phaseY) * 0.8 + phaseX)
+        * Math.cos(v * 4 - Math.sin(u * 2 + phaseX) * 0.65);
+      const medium = Math.sin(u * 13 + v * 9 + phaseY) * 0.5
+        + Math.cos(v * 17 - u * 11 + phaseX) * 0.5;
+      const fine = Math.sin(u * 61 + v * 37) * 0.5 + Math.cos(v * 73 - u * 47) * 0.5;
+      const grain = random() - 0.5;
+      const h = 128 + broad * 15 + medium * 8 + fine * 4 + grain * 7;
+      const index = y * size + x;
+      heights[index] = h;
+      const variation = broad * 9 + medium * 5 + fine * 3 + grain * 7;
+      const p = index * 4;
+      colorData.data[p] = THREE.MathUtils.clamp(77 + variation * 0.78, 0, 255);
+      colorData.data[p + 1] = THREE.MathUtils.clamp(108 + variation, 0, 255);
+      colorData.data[p + 2] = THREE.MathUtils.clamp(55 + variation * 0.55, 0, 255);
+      colorData.data[p + 3] = 255;
+      const rough = Math.round(218 + broad * 9 + medium * 7 + grain * 8);
+      roughnessData.data[p] = rough;
+      roughnessData.data[p + 1] = rough;
+      roughnessData.data[p + 2] = rough;
+      roughnessData.data[p + 3] = 255;
+    }
+  }
+
+  // Fine short blade marks are baked into the color and height maps, not separate meshes.
+  colorCtx.putImageData(colorData, 0, 0);
+  heightCtx.putImageData(heightData, 0, 0);
+  roughnessCtx.putImageData(roughnessData, 0, 0);
+  const tones = ['#78934b', '#536f3b', '#91a35b', '#405b32', '#a1a66a', '#607c40'];
+  for (let i = 0; i < 24000; i++) {
     const x = random() * size, y = random() * size;
     const angle = random() * Math.PI;
-    const length = 1.2 + random() * 4.2;
-    ctx.globalAlpha = 0.10 + random() * 0.25;
-    ctx.strokeStyle = tones[Math.floor(random() * tones.length)];
-    ctx.lineWidth = 0.35 + random() * 0.85;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + Math.cos(angle) * length, y + Math.sin(angle) * length);
-    ctx.stroke();
+    const length = 1.5 + random() * 5.5;
+    const alpha = 0.10 + random() * 0.20;
+    colorCtx.globalAlpha = alpha;
+    colorCtx.strokeStyle = tones[Math.floor(random() * tones.length)];
+    colorCtx.lineWidth = 0.35 + random() * 0.75;
+    colorCtx.beginPath();
+    colorCtx.moveTo(x, y);
+    colorCtx.lineTo(x + Math.cos(angle) * length, y + Math.sin(angle) * length);
+    colorCtx.stroke();
   }
-  // A restrained fine grain adds natural surface breakup at close range.
-  for (let i = 0; i < 18000; i++) {
-    const x = random() * size, y = random() * size;
-    const v = random() < 0.52 ? '#b0ad75' : '#263d2b';
-    ctx.globalAlpha = 0.08 + random() * 0.18;
-    ctx.fillStyle = v;
-    ctx.fillRect(x, y, 0.4 + random() * 0.8, 0.4 + random() * 1.2);
-  }
-  ctx.globalAlpha = 1;
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(1, 1);
-  texture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
-  texture.generateMipmaps = true;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  return texture;
-}
+  colorCtx.globalAlpha = 1;
 
+  // Convert the periodic height field into a lightweight tangent-space normal map.
+  const normalCanvas = document.createElement('canvas');
+  normalCanvas.width = normalCanvas.height = size;
+  const normalCtx = normalCanvas.getContext('2d', { alpha: false });
+  const normalData = normalCtx.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const left = heights[y * size + (x + size - 1) % size];
+      const right = heights[y * size + (x + 1) % size];
+      const up = heights[((y + size - 1) % size) * size + x];
+      const down = heights[((y + 1) % size) * size + x];
+      const dx = (right - left) * 1.25;
+      const dy = (down - up) * 1.25;
+      const length = Math.hypot(dx, dy, 24) || 1;
+      const p = (y * size + x) * 4;
+      normalData.data[p] = Math.round(128 - dx / length * 127);
+      normalData.data[p + 1] = Math.round(128 - dy / length * 127);
+      normalData.data[p + 2] = Math.round(128 + 24 / length * 127);
+      normalData.data[p + 3] = 255;
+    }
+  }
+  normalCtx.putImageData(normalData, 0, 0);
+
+  const makeTexture = (canvas, colorSpace = THREE.NoColorSpace) => {
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = colorSpace;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(1, 1);
+    texture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+    texture.generateMipmaps = true;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    return texture;
+  };
+  return {
+    colorTexture: makeTexture(colorCanvas, THREE.SRGBColorSpace),
+    normalTexture: makeTexture(normalCanvas),
+    roughnessTexture: makeTexture(roughnessCanvas)
+  };
+}
 function createGrassTuftGeometry() {
   // Five individually curved, tapered blades create an irregular natural clump.
   const positions = [];
@@ -485,11 +541,28 @@ const VOXEL_KEEP_RADIUS = 3;
 const voxelChunks = new Map();
 const voxelChunkQueue = [];
 let lastChunkCenterKey = '';
-const voxelGroundTexture = createPlainsGroundTexture();
+let voxelGroundTextures = createPlainsGroundTextures(worldSeed ^ 0x6d2b79f5);
 const voxelTerrainMaterial = new THREE.MeshStandardMaterial({
-  map: voxelGroundTexture, vertexColors:true, roughness:1, metalness:0,
-  flatShading:true, side:THREE.DoubleSide
+  map: voxelGroundTextures.colorTexture,
+  normalMap: voxelGroundTextures.normalTexture,
+  normalScale: new THREE.Vector2(0.42, 0.42),
+  roughnessMap: voxelGroundTextures.roughnessTexture,
+  roughness: 1,
+  vertexColors: true,
+  metalness: 0,
+  flatShading: true,
+  side: THREE.DoubleSide
 });
+function updateVoxelGroundTextures(seed) {
+  const next = createPlainsGroundTextures((seed ^ 0x6d2b79f5) >>> 0);
+  const previous = voxelGroundTextures;
+  voxelGroundTextures = next;
+  voxelTerrainMaterial.map = next.colorTexture;
+  voxelTerrainMaterial.normalMap = next.normalTexture;
+  voxelTerrainMaterial.roughnessMap = next.roughnessTexture;
+  voxelTerrainMaterial.needsUpdate = true;
+  for (const texture of Object.values(previous)) texture.dispose();
+}
 const voxelBlockGeometry = new THREE.BoxGeometry(1,1,1);
 const voxelTrunkMaterial = new THREE.MeshStandardMaterial({color:0x76502e,roughness:1,flatShading:true});
 const voxelLeafMaterial = new THREE.MeshStandardMaterial({color:0x477b38,roughness:1,flatShading:true});
@@ -630,6 +703,8 @@ function loadVoxelWorld(seed = worldSeed, worldName = activeWorldName) {
   const status=document.querySelector('.map-status');
   worldSeed=Number.isFinite(seed)?(seed>>>0):20261220;
   activeWorldName=(worldName||'New World').trim().slice(0,28)||'New World';
+  // Regenerate deterministic ground PBR maps from the selected world seed.
+  updateVoxelGroundTextures(worldSeed);
   if(worldRoot) {
     scene.remove(worldRoot);
     for(const chunk of voxelChunks.values()) chunk.meshes[0].geometry.dispose();
