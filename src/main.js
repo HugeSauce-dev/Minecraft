@@ -115,70 +115,111 @@ function seededRandom(seed) {
 }
 
 function createPlainsGroundTextures(seed = 731942) {
-  // Seeded, seamless turf PBR maps. Generated locally so world creation works offline.
+  // Seamless, seed-driven grass PBR maps. Kept at 256px for mobile memory/performance.
   const size = 256;
   const random = seededRandom(seed >>> 0);
   const colorCanvas = document.createElement('canvas');
   const roughnessCanvas = document.createElement('canvas');
-  for (const canvas of [colorCanvas, roughnessCanvas]) {
+  const normalCanvas = document.createElement('canvas');
+  for (const canvas of [colorCanvas, roughnessCanvas, normalCanvas]) {
     canvas.width = canvas.height = size;
   }
   const colorCtx = colorCanvas.getContext('2d', { alpha: false });
   const roughnessCtx = roughnessCanvas.getContext('2d', { alpha: false });
+  const normalCtx = normalCanvas.getContext('2d', { alpha: false });
   const colorData = colorCtx.createImageData(size, size);
   const roughnessData = roughnessCtx.createImageData(size, size);
-  const phaseX = random() * Math.PI * 2;
-  const phaseY = random() * Math.PI * 2;
+  const normalData = normalCtx.createImageData(size, size);
   const heights = new Float32Array(size * size);
 
-  // Periodic multi-scale fields prevent visible seams when chunks meet or textures repeat.
+  // Periodic value-noise grids create organic, non-grid-like patches without seams.
+  const makeGrid = (resolution) => {
+    const values = new Float32Array(resolution * resolution);
+    for (let i = 0; i < values.length; i++) values[i] = random() * 2 - 1;
+    return { resolution, values };
+  };
+  const grids = [makeGrid(4), makeGrid(11), makeGrid(29), makeGrid(67)];
+  const smooth = (t) => t * t * (3 - 2 * t);
+  const sample = (grid, u, v) => {
+    const n = grid.resolution;
+    const x = u * n, y = v * n;
+    const x0 = Math.floor(x), y0 = Math.floor(y);
+    const tx = smooth(x - x0), ty = smooth(y - y0);
+    const at = (ix, iy) => grid.values[((iy % n + n) % n) * n + ((ix % n + n) % n)];
+    const a = THREE.MathUtils.lerp(at(x0, y0), at(x0 + 1, y0), tx);
+    const b = THREE.MathUtils.lerp(at(x0, y0 + 1), at(x0 + 1, y0 + 1), tx);
+    return THREE.MathUtils.lerp(a, b, ty);
+  };
+
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      const u = x / size * Math.PI * 2;
-      const v = y / size * Math.PI * 2;
-      const broad = Math.sin(u * 3 + Math.sin(v * 2 + phaseY) * 0.8 + phaseX)
-        * Math.cos(v * 4 - Math.sin(u * 2 + phaseX) * 0.65);
-      const medium = Math.sin(u * 13 + v * 9 + phaseY) * 0.5
-        + Math.cos(v * 17 - u * 11 + phaseX) * 0.5;
-      const fine = Math.sin(u * 61 + v * 37) * 0.5 + Math.cos(v * 73 - u * 47) * 0.5;
-      const grain = Math.sin(u * 137 + Math.cos(v * 91 + phaseX) * 2.4) * 0.32
-        + Math.cos(v * 149 - Math.sin(u * 113 + phaseY) * 2.1) * 0.32;
-      const h = 128 + broad * 15 + medium * 8 + fine * 4 + grain * 7;
+      const u = x / size, v = y / size;
+      const broad = sample(grids[0], u, v);
+      const medium = sample(grids[1], u, v);
+      const fine = sample(grids[2], u, v);
+      const grain = sample(grids[3], u, v);
+      const height = 128 + broad * 17 + medium * 10 + fine * 6 + grain * 3;
       const index = y * size + x;
-      heights[index] = h;
-      const variation = broad * 9 + medium * 5 + fine * 3 + grain * 7;
+      heights[index] = height;
+      const variation = broad * 13 + medium * 8 + fine * 5 + grain * 2.5;
       const p = index * 4;
-      colorData.data[p] = THREE.MathUtils.clamp(77 + variation * 0.78, 0, 255);
-      colorData.data[p + 1] = THREE.MathUtils.clamp(108 + variation, 0, 255);
-      colorData.data[p + 2] = THREE.MathUtils.clamp(55 + variation * 0.55, 0, 255);
+      // Natural olive/spring-green variation with restrained dry thatch tones.
+      colorData.data[p] = THREE.MathUtils.clamp(76 + variation * 0.92, 0, 255);
+      colorData.data[p + 1] = THREE.MathUtils.clamp(105 + variation * 1.08, 0, 255);
+      colorData.data[p + 2] = THREE.MathUtils.clamp(48 + variation * 0.58, 0, 255);
       colorData.data[p + 3] = 255;
-      const rough = Math.round(218 + broad * 9 + medium * 7 + grain * 8);
+      const rough = Math.round(224 + broad * 12 + medium * 8 + grain * 5);
       roughnessData.data[p] = rough;
       roughnessData.data[p + 1] = rough;
       roughnessData.data[p + 2] = rough;
       roughnessData.data[p + 3] = 255;
     }
   }
+  colorCtx.putImageData(colorData, 0, 0);
+  roughnessCtx.putImageData(roughnessData, 0, 0);
 
-  // Multi-frequency periodic grain supplies fine grass-like surface breakup without tile-edge seams.
-  // Convert the periodic height field into a lightweight tangent-space normal map.
-  const normalCanvas = document.createElement('canvas');
-  normalCanvas.width = normalCanvas.height = size;
-  const normalCtx = normalCanvas.getContext('2d', { alpha: false });
-  const normalData = normalCtx.createImageData(size, size);
+  // Fine individual blades are drawn with wrapped copies at all tile edges.
+  const bladeColors = ['rgba(35,67,29,0.34)', 'rgba(135,151,66,0.42)',
+    'rgba(178,160,91,0.22)', 'rgba(55,86,34,0.38)'];
+  for (let i = 0; i < 1050; i++) {
+    const x = random() * size, y = random() * size;
+    const length = 2.5 + random() * 7.5;
+    const angle = -1.1 + random() * 2.2;
+    const x2 = x + Math.sin(angle) * length;
+    const y2 = y - Math.cos(angle) * length;
+    const minX = Math.min(x, x2), maxX = Math.max(x, x2);
+    const minY = Math.min(y, y2), maxY = Math.max(y, y2);
+    const shiftsX = [0], shiftsY = [0];
+    if (minX < 2) shiftsX.push(size);
+    if (maxX > size - 2) shiftsX.push(-size);
+    if (minY < 2) shiftsY.push(size);
+    if (maxY > size - 2) shiftsY.push(-size);
+    colorCtx.strokeStyle = bladeColors[Math.floor(random() * bladeColors.length)];
+    colorCtx.lineWidth = 0.55 + random() * 0.8;
+    colorCtx.lineCap = 'round';
+    for (const sx of shiftsX) for (const sy of shiftsY) {
+      colorCtx.beginPath();
+      colorCtx.moveTo(x + sx, y + sy);
+      colorCtx.quadraticCurveTo(x + sx + Math.sin(angle) * length * 0.45 - 0.8,
+        y + sy - length * 0.55, x2 + sx, y2 + sy);
+      colorCtx.stroke();
+    }
+  }
+
+  // Derive a tangent-space normal map from the same seamless height field.
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const left = heights[y * size + (x + size - 1) % size];
       const right = heights[y * size + (x + 1) % size];
       const up = heights[((y + size - 1) % size) * size + x];
       const down = heights[((y + 1) % size) * size + x];
-      const dx = (right - left) * 1.25;
-      const dy = (down - up) * 1.25;
-      const length = Math.hypot(dx, dy, 24) || 1;
+      const dx = (right - left) * 2.2;
+      const dy = (down - up) * 2.2;
+      const length = Math.hypot(dx, dy, 30) || 1;
       const p = (y * size + x) * 4;
       normalData.data[p] = Math.round(128 - dx / length * 127);
       normalData.data[p + 1] = Math.round(128 - dy / length * 127);
-      normalData.data[p + 2] = Math.round(128 + 24 / length * 127);
+      normalData.data[p + 2] = Math.round(128 + 30 / length * 127);
       normalData.data[p + 3] = 255;
     }
   }
@@ -525,12 +566,12 @@ let voxelGroundTextures = createPlainsGroundTextures(worldSeed ^ 0x6d2b79f5);
 const voxelTerrainMaterial = new THREE.MeshStandardMaterial({
   map: voxelGroundTextures.colorTexture,
   normalMap: voxelGroundTextures.normalTexture,
-  normalScale: new THREE.Vector2(0.42, 0.42),
+  normalScale: new THREE.Vector2(0.68, 0.68),
   roughnessMap: voxelGroundTextures.roughnessTexture,
   roughness: 1,
   vertexColors: true,
   metalness: 0,
-  flatShading: true,
+  flatShading: false,
   side: THREE.DoubleSide
 });
 function updateVoxelGroundTextures(seed) {
