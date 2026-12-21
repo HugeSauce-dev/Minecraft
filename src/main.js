@@ -132,43 +132,57 @@ function createPlainsGroundTextures(seed = 731942) {
   const normalData = normalCtx.createImageData(size, size);
   const heights = new Float32Array(size * size);
 
-  // Periodic value-noise grids create organic, non-grid-like patches without seams.
-  const makeGrid = (resolution) => {
-    const values = new Float32Array(resolution * resolution);
-    for (let i = 0; i < values.length; i++) values[i] = random() * 2 - 1;
-    return { resolution, values };
+  // Aperiodic-looking, seamless Fourier noise: integer-frequency waves repeat
+  // only at the texture boundary, avoiding the square lattice of value-noise grids.
+  const waves = [];
+  for (let band = 0; band < 4; band++) {
+    const count = [7, 11, 15, 19][band];
+    const minFreq = [1, 3, 8, 18][band];
+    const maxFreq = [4, 10, 22, 58][band];
+    for (let i = 0; i < count; i++) {
+      let kx = 1 + Math.floor(random() * maxFreq);
+      let ky = 1 + Math.floor(random() * maxFreq);
+      if (random() < 0.5) kx = -kx;
+      if (random() < 0.5) ky = -ky;
+      const magnitude = Math.hypot(kx, ky);
+      if (magnitude < minFreq) { kx *= 2; ky *= 2; }
+      waves.push({ kx, ky, phase: random() * Math.PI * 2,
+        amplitude: [1.0, 0.52, 0.24, 0.11][band] / Math.sqrt(count) });
+    }
+  }
+  const noiseAt = (u, v, warp = false) => {
+    let value = 0;
+    for (const wave of waves) {
+      const phase = Math.PI * 2 * (wave.kx * u + wave.ky * v) + wave.phase;
+      value += Math.sin(phase) * wave.amplitude;
+    }
+    return value;
   };
-  const grids = [makeGrid(4), makeGrid(11), makeGrid(29), makeGrid(67)];
-  const smooth = (t) => t * t * (3 - 2 * t);
-  const sample = (grid, u, v) => {
-    const n = grid.resolution;
-    const x = u * n, y = v * n;
-    const x0 = Math.floor(x), y0 = Math.floor(y);
-    const tx = smooth(x - x0), ty = smooth(y - y0);
-    const at = (ix, iy) => grid.values[((iy % n + n) % n) * n + ((ix % n + n) % n)];
-    const a = THREE.MathUtils.lerp(at(x0, y0), at(x0 + 1, y0), tx);
-    const b = THREE.MathUtils.lerp(at(x0, y0 + 1), at(x0 + 1, y0 + 1), tx);
-    return THREE.MathUtils.lerp(a, b, ty);
+  const sampleHeight = (u, v) => {
+    // Warp coordinates with broad seamless waves to break up directional patterns.
+    const wx = noiseAt(u, v) * 0.026;
+    const wy = noiseAt(v + 0.173, u + 0.319) * 0.026;
+    return noiseAt(u + wx, v + wy);
   };
 
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const u = x / size, v = y / size;
-      const broad = sample(grids[0], u, v);
-      const medium = sample(grids[1], u, v);
-      const fine = sample(grids[2], u, v);
-      const grain = sample(grids[3], u, v);
-      const height = 128 + broad * 17 + medium * 10 + fine * 6 + grain * 3;
+      const broad = sampleHeight(u, v);
+      const medium = noiseAt(u * 2 + 0.137, v * 2 + 0.271);
+      const fine = noiseAt(u * 4 + 0.391, v * 4 + 0.113);
+      const grain = noiseAt(u * 8 + 0.217, v * 8 + 0.457);
+      const height = 128 + broad * 25 + medium * 10 + fine * 4.5 + grain * 2;
       const index = y * size + x;
       heights[index] = height;
-      const variation = broad * 13 + medium * 8 + fine * 5 + grain * 2.5;
+      const variation = broad * 19 + medium * 8 + fine * 4.5 + grain * 2;
       const p = index * 4;
-      // Natural olive/spring-green variation with restrained dry thatch tones.
-      colorData.data[p] = THREE.MathUtils.clamp(76 + variation * 0.92, 0, 255);
-      colorData.data[p + 1] = THREE.MathUtils.clamp(105 + variation * 1.08, 0, 255);
-      colorData.data[p + 2] = THREE.MathUtils.clamp(48 + variation * 0.58, 0, 255);
+      // Variegated meadow greens with subdued olive and straw undertones.
+      colorData.data[p] = THREE.MathUtils.clamp(79 + variation * 0.95, 0, 255);
+      colorData.data[p + 1] = THREE.MathUtils.clamp(107 + variation * 1.12, 0, 255);
+      colorData.data[p + 2] = THREE.MathUtils.clamp(51 + variation * 0.62, 0, 255);
       colorData.data[p + 3] = 255;
-      const rough = Math.round(224 + broad * 12 + medium * 8 + grain * 5);
+      const rough = Math.round(226 + broad * 11 + medium * 7 + grain * 4);
       roughnessData.data[p] = rough;
       roughnessData.data[p + 1] = rough;
       roughnessData.data[p + 2] = rough;
@@ -620,7 +634,7 @@ function buildVoxelChunk(cx, cz) {
       pos.push(v[0], v[1], v[2]);
       col.push(rgb[0], rgb[1], rgb[2]);
       // World-space UVs keep the turf texture continuous across chunk seams.
-      uv.push(v[0] / 5, v[2] / 5);
+      uv.push(v[0] / 18, v[2] / 18);
     }
     idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
   };
