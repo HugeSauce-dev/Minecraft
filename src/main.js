@@ -257,33 +257,33 @@ function createPlainsGroundTextures(seed = 731942) {
   };
 }
 function createGrassTuftGeometry() {
-  // Seven curved blades fan in three dimensions so each tuft has real volume.
+  // Seven broad, curved blades form a fuller three-dimensional meadow tuft.
   const positions = [], uvs = [], colors = [], indices = [];
-  const bladeColors = [0x647d3c, 0x78904a, 0x526c35, 0x82964d, 0x5c7838, 0x718644, 0x8a9850];
+  const bladeColors = [0x647d3c, 0x78904a, 0x526c35, 0x82964b, 0x5c7838, 0x718644, 0x8a9850];
   for (let blade = 0; blade < 7; blade++) {
     const angle = blade * 2.399963 + (blade % 3) * 0.17;
     const dx = Math.cos(angle), dz = Math.sin(angle);
     const px = -dz, pz = dx;
     const base = positions.length / 3;
-    const height = 0.25 + ((blade * 7) % 5) * 0.047;
-    const width = 0.018 + (blade % 3) * 0.005;
-    const bendDirection = 0.025 + (blade % 4) * 0.014;
+    const height = 0.23 + ((blade * 7) % 5) * 0.034;
+    const width = 0.031 + (blade % 3) * 0.008;
+    const bendDirection = 0.045 + (blade % 4) * 0.018;
     const bladeColor = new THREE.Color(bladeColors[blade]);
-    for (let segment = 0; segment <= 5; segment++) {
-      const t = segment / 5;
+    for (let segment = 0; segment <= 4; segment++) {
+      const t = segment / 4;
       const bend = t * t * bendDirection;
-      const sideSway = Math.sin(t * Math.PI) * ((blade % 2) ? 0.014 : -0.011);
+      const sideSway = Math.sin(t * Math.PI) * ((blade % 2) ? 0.024 : -0.019);
       const centerX = dx * bend + px * sideSway;
       const centerZ = dz * bend + pz * sideSway;
-      const half = width * Math.pow(1 - t, 0.78) + 0.0005;
+      const half = width * Math.pow(1 - t, 0.78) + 0.0007;
       const y = height * t;
-      const shade = 0.76 + t * 0.25 + (blade % 2) * 0.035;
+      const shade = 0.72 + t * 0.29 + (blade % 2) * 0.035;
       positions.push(centerX - px * half, y, centerZ - pz * half);
       positions.push(centerX + px * half, y, centerZ + pz * half);
       uvs.push(0, t, 1, t);
       colors.push(bladeColor.r * shade, bladeColor.g * shade, bladeColor.b * shade);
       colors.push(bladeColor.r * shade, bladeColor.g * shade, bladeColor.b * shade);
-      if (segment < 5) {
+      if (segment < 4) {
         const v = base + segment * 2;
         indices.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
       }
@@ -673,9 +673,9 @@ function buildVoxelChunk(cx, cz) {
   worldRoot.add(mesh);
   terrainMeshes.push(mesh);
 
-  // Instanced 3D grass clumps: sparse, naturally clustered and deterministic per chunk.
-  // One draw call per chunk keeps the layer practical on mobile GPUs.
-  const grassCount = 118;
+  // Dense, naturally varied 3D meadow cover. Instances share one tuft mesh/material
+  // per chunk, avoiding thousands of separate objects and draw calls.
+  const grassCount = 820;
   const grass = new THREE.InstancedMesh(voxelGrassGeometry, voxelGrassMaterial, grassCount);
   grass.name = 'Instanced semi-realistic 3D grass · ' + key;
   grass.frustumCulled = true;
@@ -692,9 +692,10 @@ function buildVoxelChunk(cx, cz) {
     // Low-frequency irregular density creates loose patches and small clearings.
     const patch = Math.sin(gx * 0.31 + Math.sin(gz * 0.19) * 1.7)
       * Math.cos(gz * 0.27 - Math.sin(gx * 0.13) * 1.4);
-    if (random() > 0.58 + patch * 0.13) continue;
-    const heightScale = 0.72 + random() * 0.82;
-    const widthScale = 0.72 + random() * 0.95;
+    // Keep nearly continuous coverage while retaining subtle loose meadow patches.
+    if (random() > 0.91 + patch * 0.035) continue;
+    const heightScale = 0.78 + random() * 0.72;
+    const widthScale = 0.95 + random() * 1.15;
     dummy.position.set(gx, 3.006, gz);
     dummy.scale.set(widthScale, heightScale, widthScale);
     dummy.rotation.set((random() - 0.5) * 0.10, random() * Math.PI * 2, (random() - 0.5) * 0.10);
