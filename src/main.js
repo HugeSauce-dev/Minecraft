@@ -555,11 +555,65 @@ const treeTrunkGeometry = new THREE.CylinderGeometry(0.16,0.27,1,7);
 const treeCanopyGeometry = new THREE.IcosahedronGeometry(1,1);
 const shrubGeometry = new THREE.IcosahedronGeometry(1,1);
 const rockGeometry = new THREE.DodecahedronGeometry(1,0);
-const trunkMaterial = new THREE.MeshStandardMaterial({color:0x59432d,roughness:1});
-const canopyMaterial = new THREE.MeshStandardMaterial({color:0x587342,roughness:1,flatShading:true});
-const shrubMaterial = new THREE.MeshStandardMaterial({color:0x526d3c,roughness:1,flatShading:true});
-const rockMaterial = new THREE.MeshStandardMaterial({color:0x77766d,roughness:1,flatShading:true});
-const flowerMaterial = new THREE.MeshStandardMaterial({color:0xd6c58a,roughness:1});
+// Procedural, tileable surface maps give the shared low-poly assets real material
+// detail without downloading large texture packs or increasing draw calls.
+function makeSurfaceMap(seed, pattern = 'stone', bump = false) {
+  const size = 192, canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const random = seededRandom(seed >>> 0);
+  const image = ctx.createImageData(size, size);
+  const base = pattern === 'bark' ? 190 : pattern === 'foliage' ? 205
+    : pattern === 'leather' ? 196 : pattern === 'skin' ? 218
+    : pattern === 'metal' ? 220 : 202;
+  for (let i = 0; i < size * size; i++) {
+    const n = (random() - 0.5) * (pattern === 'stone' ? 76 : 42);
+    const value = THREE.MathUtils.clamp(base + n, 0, 255);
+    const p = i * 4;
+    image.data[p] = value;
+    image.data[p + 1] = value;
+    image.data[p + 2] = value;
+    image.data[p + 3] = 255;
+  }
+  ctx.putImageData(image, 0, 0);
+  // Directional grain for bark/leather; broken mottling for stone and foliage.
+  const count = pattern === 'bark' ? 180 : pattern === 'stone' ? 250 : 420;
+  for (let i = 0; i < count; i++) {
+    const x = random() * size, y = random() * size;
+    const alpha = 0.035 + random() * 0.12;
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = random() > 0.5 ? '#ffffff' : '#171717';
+    ctx.lineWidth = pattern === 'bark' ? 0.5 + random() * 2 : 0.4 + random() * 1.5;
+    ctx.beginPath();
+    if (pattern === 'bark' || pattern === 'leather') {
+      ctx.moveTo(x, y); ctx.lineTo(x + (random() - 0.5) * 3, y + 4 + random() * 25);
+    } else {
+      ctx.ellipse(x, y, 1 + random() * 5, 1 + random() * 3, random() * 3.14, 0, Math.PI * 2);
+    }
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = bump ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(pattern === 'bark' ? 1.2 : 1.6, pattern === 'bark' ? 2.4 : 1.6);
+  texture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  texture.generateMipmaps = true;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  return texture;
+}
+function addSurfaceDetail(material, seed, pattern, bumpScale = 0.035) {
+  material.map = makeSurfaceMap(seed, pattern, false);
+  material.bumpMap = makeSurfaceMap(seed ^ 0x5f3759df, pattern, true);
+  material.bumpScale = bumpScale;
+  material.needsUpdate = true;
+  return material;
+}
+const trunkMaterial = addSurfaceDetail(new THREE.MeshStandardMaterial({color:0x59432d,roughness:0.96}), 1401, 'bark', 0.075);
+const canopyMaterial = addSurfaceDetail(new THREE.MeshStandardMaterial({color:0x587342,roughness:0.94,flatShading:false}), 1402, 'foliage', 0.025);
+const shrubMaterial = addSurfaceDetail(new THREE.MeshStandardMaterial({color:0x526d3c,roughness:0.96,flatShading:false}), 1403, 'foliage', 0.025);
+const rockMaterial = addSurfaceDetail(new THREE.MeshStandardMaterial({color:0x77766d,roughness:0.98,flatShading:false}), 1404, 'stone', 0.085);
+const flowerMaterial = addSurfaceDetail(new THREE.MeshStandardMaterial({color:0xd6c58a,roughness:0.9}), 1405, 'foliage', 0.012);
 function trailCenterZ(x) {
   return Math.sin(x*0.035+(worldSeed%997)*0.013)*7+Math.sin(x*0.009+1.7)*12-12;
 }
@@ -798,20 +852,20 @@ function cloth(color, seed) {
     color, map: makeFabricTexture(color, seed), roughness: 0.96, metalness: 0
   });
 }
-const skinMat = new THREE.MeshStandardMaterial({ color: 0xb98260, roughness: 0.78 });
-const skinLightMat = new THREE.MeshStandardMaterial({ color: 0xc99572, roughness: 0.8 });
-const skinShadowMat = new THREE.MeshStandardMaterial({ color: 0x966448, roughness: 0.9 });
-const hairMat = new THREE.MeshStandardMaterial({ color: 0x211c19, roughness: 0.92 });
-const hairLightMat = new THREE.MeshStandardMaterial({ color: 0x332820, roughness: 0.9 });
+const skinMat = addSurfaceDetail(new THREE.MeshStandardMaterial({ color: 0xb98260, roughness: 0.82 }), 2401, 'skin', 0.012);
+const skinLightMat = addSurfaceDetail(new THREE.MeshStandardMaterial({ color: 0xc99572, roughness: 0.84 }), 2402, 'skin', 0.01);
+const skinShadowMat = addSurfaceDetail(new THREE.MeshStandardMaterial({ color: 0x966448, roughness: 0.9 }), 2403, 'skin', 0.012);
+const hairMat = addSurfaceDetail(new THREE.MeshStandardMaterial({ color: 0x211c19, roughness: 0.94 }), 2404, 'leather', 0.025);
+const hairLightMat = addSurfaceDetail(new THREE.MeshStandardMaterial({ color: 0x332820, roughness: 0.92 }), 2405, 'leather', 0.02);
 const jacketMat = cloth('#3d5141', 4102);
 const jacketPanelMat = cloth('#52634e', 4103);
 const shirtMat = cloth('#77796b', 4104);
 const pantsMat = cloth('#343b3b', 4105);
 const darkClothMat = cloth('#252d2a', 4106);
-const bootMat = new THREE.MeshStandardMaterial({ color: 0x302a24, roughness: 0.92 });
-const soleMat = new THREE.MeshStandardMaterial({ color: 0x171918, roughness: 1 });
-const leatherMat = new THREE.MeshStandardMaterial({ color: 0x55402d, roughness: 0.84 });
-const metalMat = new THREE.MeshStandardMaterial({ color: 0x777b73, roughness: 0.38, metalness: 0.62 });
+const bootMat = addSurfaceDetail(new THREE.MeshStandardMaterial({ color: 0x302a24, roughness: 0.94 }), 2410, 'leather', 0.035);
+const soleMat = addSurfaceDetail(new THREE.MeshStandardMaterial({ color: 0x171918, roughness: 0.98 }), 2411, 'leather', 0.025);
+const leatherMat = addSurfaceDetail(new THREE.MeshStandardMaterial({ color: 0x55402d, roughness: 0.88 }), 2412, 'leather', 0.04);
+const metalMat = addSurfaceDetail(new THREE.MeshStandardMaterial({ color: 0x777b73, roughness: 0.42, metalness: 0.58 }), 2413, 'metal', 0.008);
 const eyeMat = new THREE.MeshStandardMaterial({ color: 0x211d19, roughness: 0.42 });
 const whiteMat = new THREE.MeshStandardMaterial({ color: 0xd6cfc0, roughness: 0.75 });
 const detailMat = new THREE.MeshStandardMaterial({ color: 0x9b8d70, roughness: 0.7 });
