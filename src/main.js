@@ -617,42 +617,223 @@ const flowerMaterial = addSurfaceDetail(new THREE.MeshStandardMaterial({color:0x
 function trailCenterZ(x) {
   return Math.sin(x*0.035+(worldSeed%997)*0.013)*7+Math.sin(x*0.009+1.7)*12-12;
 }
+
+// CC0 textured GLB assets. Models are normalized to game scale once, then
+// rendered as InstancedMeshes so chunk streaming does not create one draw call per tree.
+const NATURE_MODEL_URLS = {
+  broadleaf: 'https://cdn.mint.gg/owned-artifacts/b2ddb3131500cb1d50e25af4765c1044f1cbfa311e995df26b5e2529f703a194',
+  pine: 'https://cdn.mint.gg/owned-artifacts/5f06200f17281ac0475fd60fbad5f6baab6b8351a1c314726103f5cf27a1a034',
+  rock: 'https://mint.gg/examples/library-imports/weathered-boulder.glb'
+};
+const natureModelLoader = new GLTFLoader();
+const realisticTreeModels = [];
+let realisticRockModel = null;
+
+function prepareNatureModel(gltf, targetHeight, doubleSided = false) {
+  gltf.scene.updateMatrixWorld(true);
+  let sourceMesh = null;
+  gltf.scene.traverse((node) => {
+    if (!sourceMesh && node.isMesh && node.geometry) sourceMesh = node;
+  });
+  if (!sourceMesh) throw new Error('Nature GLB contains no mesh');
+  const geometry = sourceMesh.geometry.clone();
+  geometry.applyMatrix4(sourceMesh.matrixWorld);
+  geometry.computeBoundingBox();
+  const bounds = geometry.boundingBox;
+  const height = Math.max(0.001, bounds.max.y - bounds.min.y);
+  const scale = targetHeight / height;
+  geometry.translate(
+    -(bounds.min.x + bounds.max.x) * 0.5,
+    -bounds.min.y,
+    -(bounds.min.z + bounds.max.z) * 0.5
+  );
+  geometry.scale(scale, scale, scale);
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  const material = (Array.isArray(sourceMesh.material) ? sourceMesh.material[0] : sourceMesh.material).clone();
+  if (doubleSided) material.side = THREE.DoubleSide;
+  for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) {
+    const map = material[key];
+    if (map) {
+      map.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+      map.generateMipmaps = true;
+      map.needsUpdate = true;
+    }
+  }
+  material.needsUpdate = true;
+  return { geometry, material };
+}
+
+function refreshNatureAssetInstances() {
+  for (const chunk of voxelChunks.values()) {
+    for (const mesh of [...(chunk.treeMeshes || []), ...(chunk.rockMeshes || [])]) {
+      worldRoot.remove(mesh);
+    }
+    chunk.meshes = chunk.meshes.filter(mesh =>
+      !(chunk.treeMeshes || []).includes(mesh) && !(chunk.rockMeshes || []).includes(mesh)
+    );
+    chunk.treeMeshes = [];
+    chunk.rockMeshes = [];
+    addTreeModelsToChunk(chunk);
+    addRockModelsToChunk(chunk);
+  }
+}
+
+function addTreeModelsToChunk(chunk) {
+  const placements = chunk.treePlacements || [];
+  if (realisticTreeModels.length) {
+    const groups = realisticTreeModels.map(() => []);
+    for (const placement of placements) {
+      const modelIndex = Math.min(realisticTreeModels.length - 1, Math.floor(placement.variant * realisticTreeModels.length));
+      groups[modelIndex].push(placement);
+    }
+    for (let i = 0; i < groups.length; i++) {
+      if (!groups[i].length) continue;
+      const model = realisticTreeModels[i];
+      const mesh = new THREE.InstancedMesh(model.geometry, model.material, groups[i].length);
+      const dummy = new THREE.Object3D();
+      groups[i].forEach((p, index) => {
+        dummy.position.set(p.x, p.y, p.z);
+        dummy.rotation.set(0, p.yaw, 0);
+        dummy.scale.setScalar(p.scale);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(index, dummy.matrix);
+      });
+      mesh.count = groups[i].length;
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.frustumCulled = true;
+      mesh.castShadow = false;
+      mesh.receiveShadow = true;
+      mesh.name = i === 0 ? 'Realistic broadleaf tree instances' : 'Realistic pine tree instances';
+      chunk.treeMeshes.push(mesh);
+      chunk.meshes.push(mesh);
+      worldRoot.add(mesh);
+    }
+    return;
+  }
+  // Fast placeholder silhouettes remain until the CC0 GLBs finish loading.
+  const trunk = new THREE.InstancedMesh(treeTrunkGeometry, trunkMaterial, placements.length);
+  const canopy = new THREE.InstancedMesh(treeCanopyGeometry, canopyMaterial, placements.length * 3);
+  const dummy = new THREE.Object3D();
+  placements.forEach((p, index) => {
+    const h = 5.4 + p.scale * 1.2;
+    dummy.position.set(p.x, p.y + h * 0.5, p.z);
+    dummy.scale.set(0.9, h, 0.9);
+    dummy.rotation.set(0, p.yaw, 0);
+    dummy.updateMatrix();
+    trunk.setMatrixAt(index, dummy.matrix);
+    for (let layer = 0; layer < 3; layer++) {
+      const crown = 1.9 - layer * 0.18;
+      dummy.position.set(p.x, p.y + h * 0.68 + layer * 0.72, p.z);
+      dummy.scale.set(crown, crown * 0.88, crown);
+      dummy.rotation.set(0, p.yaw + layer * 0.7, 0);
+      dummy.updateMatrix();
+      canopy.setMatrixAt(index * 3 + layer, dummy.matrix);
+    }
+  });
+  trunk.instanceMatrix.needsUpdate = true;
+  canopy.instanceMatrix.needsUpdate = true;
+  trunk.name = 'Temporary tree trunk instances';
+  canopy.name = 'Temporary tree canopy instances';
+  chunk.treeMeshes.push(trunk, canopy);
+  chunk.meshes.push(trunk, canopy);
+  worldRoot.add(trunk, canopy);
+}
+
+function addRockModelsToChunk(chunk) {
+  const placements = chunk.rockPlacements || [];
+  if (realisticRockModel && placements.length) {
+    const p = placements[0];
+    const mesh = new THREE.InstancedMesh(realisticRockModel.geometry, realisticRockModel.material, 1);
+    const dummy = new THREE.Object3D();
+    dummy.position.set(p.x, p.y, p.z);
+    dummy.rotation.set(p.rx, p.yaw, p.rz);
+    dummy.scale.setScalar(p.scale);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(0, dummy.matrix);
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.frustumCulled = true;
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    mesh.name = 'Realistic weathered boulder instance';
+    chunk.rockMeshes.push(mesh);
+    chunk.meshes.push(mesh);
+    worldRoot.add(mesh);
+    return;
+  }
+  const rock = new THREE.InstancedMesh(rockGeometry, rockMaterial, placements.length);
+  const dummy = new THREE.Object3D();
+  placements.forEach((p, index) => {
+    dummy.position.set(p.x, p.y, p.z);
+    dummy.scale.set(p.scale * 1.25, p.scale * 0.72, p.scale);
+    dummy.rotation.set(p.rx, p.yaw, p.rz);
+    dummy.updateMatrix();
+    rock.setMatrixAt(index, dummy.matrix);
+  });
+  rock.instanceMatrix.needsUpdate = true;
+  rock.name = 'Temporary rock instances';
+  chunk.rockMeshes.push(rock);
+  chunk.meshes.push(rock);
+  worldRoot.add(rock);
+}
+
+function loadNatureModels() {
+  const treeSources = [
+    { url: NATURE_MODEL_URLS.broadleaf, height: 6.8 },
+    { url: NATURE_MODEL_URLS.pine, height: 7.1 }
+  ];
+  treeSources.forEach((source, index) => {
+    natureModelLoader.load(source.url, (gltf) => {
+      try {
+        realisticTreeModels[index] = prepareNatureModel(gltf, source.height, true);
+        refreshNatureAssetInstances();
+      } catch (error) {
+        console.warn('Could not prepare realistic tree model.', error);
+      }
+    }, undefined, (error) => console.warn('Realistic tree model failed to load; keeping fallback.', error));
+  });
+  natureModelLoader.load(NATURE_MODEL_URLS.rock, (gltf) => {
+    try {
+      realisticRockModel = prepareNatureModel(gltf, 1.05, false);
+      refreshNatureAssetInstances();
+    } catch (error) {
+      console.warn('Could not prepare realistic rock model.', error);
+    }
+  }, undefined, (error) => console.warn('Realistic rock model failed to load; keeping fallback.', error));
+}
+loadNatureModels();
+
+function trailCenterZ(x) {
+  return Math.sin(x*0.035+(worldSeed%997)*0.013)*7+Math.sin(x*0.009+1.7)*12-12;
+}
 function addNatureToChunk(chunk) {
   if(!worldRoot||chunk.natureAdded)return;
   chunk.natureAdded=true;
   const random=voxelChunkRandom(chunk.cx+271,chunk.cz-811);
-  const trunk=new THREE.InstancedMesh(treeTrunkGeometry,trunkMaterial,6);
-  const canopy=new THREE.InstancedMesh(treeCanopyGeometry,canopyMaterial,18);
-  const shrub=new THREE.InstancedMesh(shrubGeometry,shrubMaterial,14);
-  const rock=new THREE.InstancedMesh(rockGeometry,rockMaterial,9);
-  const fern=new THREE.InstancedMesh(fallbackGrassGeometry,fallbackGrassMaterial,18);
-  const flower=new THREE.InstancedMesh(new THREE.SphereGeometry(0.055,5,4),flowerMaterial,12);
   const dummy=new THREE.Object3D(),x0=chunk.cx*VOXEL_CHUNK_SIZE,z0=chunk.cz*VOXEL_CHUNK_SIZE;
-  let ti=0,ci=0,si=0,ri=0,fi=0,wi=0;
-  for(let i=0;i<30&&ti<6;i++){
+  const treePlacements=[];
+  const rockPlacements=[];
+  let si=0,fi=0,wi=0;
+  for(let i=0;i<36&&treePlacements.length<4;i++){
     const x=x0+1+random()*14,z=z0+1+random()*14;
     if(Math.abs(z-trailCenterZ(x))<3.1||voxelTerrainSlope(x,z)>0.68)continue;
-    const y=voxelTerrainHeight(x,z),h=5.4+random()*3.2;
-    dummy.position.set(x,y+h*0.5,z);dummy.scale.set(0.8+random()*0.45,h,0.8+random()*0.45);
-    dummy.rotation.set(0,random()*Math.PI*2,0);dummy.updateMatrix();trunk.setMatrixAt(ti++,dummy.matrix);
-    for(let layer=0;layer<3;layer++){
-      const crown=2.0-layer*0.2+random()*0.35;
-      dummy.position.set(x+(random()-0.5)*1.2,y+h*0.68+layer*0.75,z+(random()-0.5)*1.2);
-      dummy.scale.set(crown*1.08,crown*0.88,crown);dummy.rotation.set(random()*0.3,random()*Math.PI*2,random()*0.3);
-      dummy.updateMatrix();canopy.setMatrixAt(ci++,dummy.matrix);
-    }
+    treePlacements.push({
+      x,y:voxelTerrainHeight(x,z),z,
+      scale:0.86+random()*0.34,
+      yaw:random()*Math.PI*2,
+      variant:random()
+    });
   }
-  trunk.count=ti;canopy.count=ci;
   for(let i=0;i<42&&si<14;i++){
     const x=x0+random()*16,z=z0+random()*16;if(Math.abs(z-trailCenterZ(x))<2.1)continue;
     const size=0.45+random()*0.65;dummy.position.set(x,voxelTerrainHeight(x,z)+size*0.52,z);
     dummy.scale.set(size*1.2,size*0.72,size);dummy.rotation.y=random()*Math.PI*2;dummy.updateMatrix();shrub.setMatrixAt(si++,dummy.matrix);
   }
-  for(let i=0;i<27&&ri<9;i++){
+  for(let i=0;i<27&&rockPlacements.length<3;i++){
     const x=x0+random()*16,z=z0+random()*16;if(Math.abs(z-trailCenterZ(x))<2)continue;
-    const size=0.22+random()*0.65;dummy.position.set(x,voxelTerrainHeight(x,z)+size*0.48,z);
-    dummy.scale.set(size*1.35,size*0.72,size);dummy.rotation.set(random()*0.5,random()*Math.PI,random()*0.4);
-    dummy.updateMatrix();rock.setMatrixAt(ri++,dummy.matrix);
+    const size=0.22+random()*0.65;
+    rockPlacements.push({x,y:voxelTerrainHeight(x,z)+size*0.42,z,scale:1.0+random()*0.65,
+      rx:random()*0.5,yaw:random()*Math.PI*2,rz:random()*0.4});
   }
   for(let i=0;i<54&&fi<18;i++){
     const x=x0+random()*16,z=z0+random()*16;if(Math.abs(z-trailCenterZ(x))<2)continue;
@@ -664,12 +845,19 @@ function addNatureToChunk(chunk) {
     dummy.position.set(x,voxelTerrainHeight(x,z)+0.16,z);dummy.scale.setScalar(0.65+random()*0.55);
     dummy.updateMatrix();flower.setMatrixAt(wi++,dummy.matrix);
   }
-  shrub.count=si;rock.count=ri;fern.count=fi;flower.count=wi;
-  for(const mesh of [trunk,canopy,shrub,rock,fern,flower]){
+  chunk.treePlacements=treePlacements;
+  chunk.rockPlacements=rockPlacements;
+  chunk.treeMeshes=[];
+  chunk.rockMeshes=[];
+  addTreeModelsToChunk(chunk);
+  addRockModelsToChunk(chunk);
+  shrub.count=si;fern.count=fi;flower.count=wi;
+  for(const mesh of [shrub,fern,flower]){
     mesh.frustumCulled=true;mesh.castShadow=false;mesh.receiveShadow=false;mesh.instanceMatrix.needsUpdate=true;
     chunk.meshes.push(mesh);worldRoot.add(mesh);
   }
 }
+
 function buildVoxelChunk(cx, cz) {
   const key = voxelChunkKey(cx, cz);
   if (voxelChunks.has(key) || !worldRoot) return;
@@ -726,7 +914,7 @@ function buildVoxelChunk(cx, cz) {
 }
 
 function disposeVoxelChunk(chunk) {
-  const shared = [meadowGrassGeometry,fallbackGrassGeometry,treeTrunkGeometry,treeCanopyGeometry,shrubGeometry,rockGeometry];
+  const shared = [meadowGrassGeometry,fallbackGrassGeometry,treeTrunkGeometry,treeCanopyGeometry,shrubGeometry,rockGeometry,...realisticTreeModels.map(model=>model&&model.geometry),realisticRockModel&&realisticRockModel.geometry];
   for(const mesh of chunk.meshes) {
     if(mesh.geometry && !shared.includes(mesh.geometry)) mesh.geometry.dispose();
   }
@@ -795,7 +983,7 @@ function loadVoxelWorld(seed = worldSeed, worldName = activeWorldName) {
     scene.remove(worldRoot);
     for(const chunk of voxelChunks.values()) {
       for(const mesh of chunk.meshes) {
-        if(mesh.geometry && ![meadowGrassGeometry,fallbackGrassGeometry,treeTrunkGeometry,treeCanopyGeometry,shrubGeometry,rockGeometry].includes(mesh.geometry)) mesh.geometry.dispose();
+        if(mesh.geometry && ![meadowGrassGeometry,fallbackGrassGeometry,treeTrunkGeometry,treeCanopyGeometry,shrubGeometry,rockGeometry,...realisticTreeModels.map(model=>model&&model.geometry),realisticRockModel&&realisticRockModel.geometry].includes(mesh.geometry)) mesh.geometry.dispose();
       }
     }
   }
