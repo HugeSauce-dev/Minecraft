@@ -325,9 +325,11 @@ function updateVoxelGroundTextures(seed) {
 let photoGroundTexturesLoaded = false;
 const groundTextureLoader = new THREE.TextureLoader();
 const photoGroundTextureUrls = {
-  color: 'https://cdn.meshy.ai/landing-assets/textures/grass/wild-meadow-grass/wild-meadow-grass-color.webp',
-  normal: 'https://cdn.meshy.ai/landing-assets/textures/grass/wild-meadow-grass/wild-meadow-grass-normal.webp',
-  roughness: 'https://cdn.meshy.ai/landing-assets/textures/grass/wild-meadow-grass/wild-meadow-grass-roughness.webp'
+  // Meshy's image CDN requires its transform segment for these landing assets.
+  // Keep the delivered maps at 1K for mobile memory and bandwidth.
+  color: 'https://cdn.meshy.ai/ti_w:1024,q:82/landing-assets/textures/grass/wild-meadow-grass/wild-meadow-grass-color.webp',
+  normal: 'https://cdn.meshy.ai/ti_w:1024,q:82/landing-assets/textures/grass/wild-meadow-grass/wild-meadow-grass-normal.webp',
+  roughness: 'https://cdn.meshy.ai/ti_w:1024,q:82/landing-assets/textures/grass/wild-meadow-grass/wild-meadow-grass-roughness.webp'
 };
 const loadPhotoGroundMap = (url, colorSpace) => new Promise((resolve, reject) => {
   groundTextureLoader.load(url, texture => {
@@ -501,8 +503,8 @@ function buildVoxelChunk(cx, cz) {
   const top = voxelTerrainHeight(x0 + 0.5, z0 + 0.5) + 1;
   const pos = [x0,top,z0, x0,top,z0+size, x0+size,top,z0+size, x0+size,top,z0];
   const col = [1,1,1, 1,1,1, 1,1,1, 1,1,1];
-  const uv = [x0/2.8,z0/2.8, x0/2.8,(z0+size)/2.8,
-    (x0+size)/2.8,(z0+size)/2.8, (x0+size)/2.8,z0/2.8];
+  const uv = [x0/1.4,z0/1.4, x0/1.4,(z0+size)/1.4,
+    (x0+size)/1.4,(z0+size)/1.4, (x0+size)/1.4,z0/1.4];
   const idx = [0,1,2, 0,2,3];
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
