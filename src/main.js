@@ -305,16 +305,59 @@ const voxelTerrainMaterial = new THREE.MeshStandardMaterial({
 });
 function updateVoxelGroundTextures(seed) {
   if (seed === voxelGroundTextureSeed) return;
+  voxelGroundTextureSeed = seed;
+  // The photorealistic CC0 meadow maps are shared by every seed. Until those
+  // maps finish loading, regenerate the existing lightweight procedural fallback.
+  if (photoGroundTexturesLoaded) return;
   const next = createPlainsGroundTextures((seed ^ 0x6d2b79f5) >>> 0);
   const previous = voxelGroundTextures;
   voxelGroundTextures = next;
-  voxelGroundTextureSeed = seed;
   voxelTerrainMaterial.map = next.colorTexture;
   voxelTerrainMaterial.normalMap = next.normalTexture;
   voxelTerrainMaterial.roughnessMap = next.roughnessTexture;
   voxelTerrainMaterial.needsUpdate = true;
   for (const texture of Object.values(previous)) texture.dispose();
 }
+
+// Photorealistic seamless wild-meadow PBR maps from ambientCG, distributed by
+// Meshy under CC0. The 1K CDN variants keep mobile texture memory reasonable.
+// Procedural maps remain active as a fallback if any remote map fails.
+let photoGroundTexturesLoaded = false;
+const groundTextureLoader = new THREE.TextureLoader();
+const photoGroundTextureUrls = {
+  color: 'https://cdn.meshy.ai/ti_w:1024,q:82/landing-assets/textures/grass/wild-meadow-grass/wild-meadow-grass-color.webp',
+  normal: 'https://cdn.meshy.ai/ti_w:1024,q:82/landing-assets/textures/grass/wild-meadow-grass/wild-meadow-grass-normal.webp',
+  roughness: 'https://cdn.meshy.ai/ti_w:1024,q:82/landing-assets/textures/grass/wild-meadow-grass/wild-meadow-grass-roughness.webp'
+};
+const loadPhotoGroundMap = (url, colorSpace) => new Promise((resolve, reject) => {
+  groundTextureLoader.load(url, texture => {
+    texture.colorSpace = colorSpace;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(1, 1);
+    texture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+    texture.generateMipmaps = true;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    resolve(texture);
+  }, undefined, reject);
+});
+Promise.all([
+  loadPhotoGroundMap(photoGroundTextureUrls.color, THREE.SRGBColorSpace),
+  loadPhotoGroundMap(photoGroundTextureUrls.normal, THREE.NoColorSpace),
+  loadPhotoGroundMap(photoGroundTextureUrls.roughness, THREE.NoColorSpace)
+]).then(([colorTexture, normalTexture, roughnessTexture]) => {
+  const previous = voxelGroundTextures;
+  voxelGroundTextures = {colorTexture, normalTexture, roughnessTexture};
+  voxelTerrainMaterial.map = colorTexture;
+  voxelTerrainMaterial.normalMap = normalTexture;
+  voxelTerrainMaterial.roughnessMap = roughnessTexture;
+  voxelTerrainMaterial.normalScale.set(0.82, 0.82);
+  voxelTerrainMaterial.needsUpdate = true;
+  photoGroundTexturesLoaded = true;
+  for (const texture of Object.values(previous)) texture.dispose();
+}).catch(error => {
+  console.warn('Photorealistic meadow maps failed to load; keeping procedural ground fallback.', error);
+});
 // Meadow grass asset: CC0 GLB, 288 triangles, loaded once and instanced per chunk.
 const MEADOW_GRASS_MODEL_URL = 'https://cdn.3dassets.dev/assets/28386/v1/model.glb';
 const fallbackGrassGeometry = createGrassTuftGeometry();
@@ -458,8 +501,8 @@ function buildVoxelChunk(cx, cz) {
   const top = voxelTerrainHeight(x0 + 0.5, z0 + 0.5) + 1;
   const pos = [x0,top,z0, x0,top,z0+size, x0+size,top,z0+size, x0+size,top,z0];
   const col = [1,1,1, 1,1,1, 1,1,1, 1,1,1];
-  const uv = [x0/12,z0/12, x0/12,(z0+size)/12,
-    (x0+size)/12,(z0+size)/12, (x0+size)/12,z0/12];
+  const uv = [x0/2.8,z0/2.8, x0/2.8,(z0+size)/2.8,
+    (x0+size)/2.8,(z0+size)/2.8, (x0+size)/2.8,z0/2.8];
   const idx = [0,1,2, 0,2,3];
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
