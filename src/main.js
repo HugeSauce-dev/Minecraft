@@ -584,10 +584,9 @@ function addMeadowGrassToChunk(chunk) {
   const useModel = false;
   const geometry = fallbackGrassGeometry;
   const material = fallbackGrassMaterial;
-  // Seeded blue-noise-like placement removes the old visible 14x14 rows.
-  // Mild broad density fields form irregular meadow patches without empty chunk seams.
-  // Dense overlapping meadow coverage: enough clumps to hide the brown soil
-  // between blades while keeping instancing practical for mobile GPUs.
+  // Dense meadow carpet with naturally irregular growth. Low-frequency
+  // density fields create broad lush patches and thinner worn areas; a second
+  // noise layer breaks up their edges so placement never reads as a grid.
   const grassCount = 3600;
   const grass = new THREE.InstancedMesh(geometry, material, grassCount);
   grass.name = (useModel ? 'CC0 meadow grass model · ' : 'Fallback 3D grass · ')
@@ -597,10 +596,10 @@ function addMeadowGrassToChunk(chunk) {
   grass.receiveShadow = false;
   const random = voxelChunkRandom(chunk.cx + 104729, chunk.cz - 130363);
   const dummy = new THREE.Object3D();
-  const cellSize = 0.12;
+  const cellSize = 0.16;
   const grid = new Map();
   const accepted = [];
-  const minDistanceSq = 0.004;
+  const minDistanceSq = 0.0018;
   let attempts = 0;
   while (accepted.length < grassCount && attempts < grassCount * 12) {
     attempts++;
@@ -608,10 +607,15 @@ function addMeadowGrassToChunk(chunk) {
     const localZ = 0.12 + random() * (VOXEL_CHUNK_SIZE - 0.24);
     const gx = chunk.cx * VOXEL_CHUNK_SIZE + localX;
     const gz = chunk.cz * VOXEL_CHUNK_SIZE + localZ;
-    const broad = Math.sin(gx * 0.19 + Math.sin(gz * 0.11) * 1.6)
-      * Math.cos(gz * 0.17 - Math.sin(gx * 0.09) * 1.3);
-    const fine = Math.sin(gx * 0.43 + gz * 0.31) * Math.cos(gz * 0.37 - gx * 0.23);
-    const patchDensity = 0.985 + broad * 0.01 + fine * 0.005;
+    const broadPatch = terrainNoise(gx * 0.22, gz * 0.22, 181);
+    const midPatch = terrainNoise(gx * 0.58, gz * 0.58, 193);
+    const finePatch = terrainNoise(gx * 1.35, gz * 1.35, 211);
+    // Keep the whole meadow covered, but let density swell and thin in
+    // irregular overlapping patches instead of evenly spaced uniform dots.
+    const patchDensity = THREE.MathUtils.clamp(
+      0.28 + broadPatch * 0.52 + midPatch * 0.22 + finePatch * 0.10,
+      0.18, 1
+    );
     if (random() > patchDensity) continue;
     const cellX = Math.floor(localX / cellSize), cellZ = Math.floor(localZ / cellSize);
     let crowded = false;
@@ -637,8 +641,9 @@ function addMeadowGrassToChunk(chunk) {
       const slope = voxelTerrainSlope(gx, gz);
       // Meadow grass naturally thins out on steep rock faces and escarpments.
       if (slope > 0.92) continue;
-      const scale = 1.55 + random() * 0.40;
-      const heightScale = 0.82 + random() * 0.22;
+      const sizeNoise = terrainNoise(gx * 1.7, gz * 1.7, 227);
+      const scale = 1.30 + random() * 0.62 + sizeNoise * 0.18;
+      const heightScale = 0.72 + random() * 0.38;
       dummy.position.set(gx, voxelTerrainHeight(gx, gz) + 0.008, gz);
       dummy.scale.set(scale, scale * heightScale, scale);
       const normal = voxelTerrainNormal(gx, gz);
@@ -648,14 +653,14 @@ function addMeadowGrassToChunk(chunk) {
       dummy.rotateX((random() - 0.5) * 0.10);
       dummy.updateMatrix();
       grass.setMatrixAt(placed, dummy.matrix);
-      if (useModel) {
-        const tint = new THREE.Color().setRGB(
-          0.84 + random() * 0.20,
-          0.88 + random() * 0.18,
-          0.78 + random() * 0.20
-        );
-        grass.setColorAt(placed, tint);
-      }
+      // Subtle per-clump color variation keeps the canopy from looking stamped.
+      const shade = 0.84 + random() * 0.22 + (sizeNoise - 0.5) * 0.10;
+      const tint = new THREE.Color().setRGB(
+        shade * (0.94 + random() * 0.10),
+        shade * (1.00 + random() * 0.12),
+        shade * (0.88 + random() * 0.10)
+      );
+      grass.setColorAt(placed, tint);
       placed++;
   }
   grass.count = placed;
