@@ -795,12 +795,59 @@ function prepareNatureModel(gltf, targetHeight, doubleSided = false, colorTint =
   return { geometry, material };
 }
 
+// Tree GLBs often contain separate trunk, branch, leaf-card and detail meshes.
+// Preserve every mesh and its complete material array instead of flattening the
+// asset to the first mesh/material. All parts share one normalized tree origin.
+function prepareTreeModel(gltf, targetHeight, colorTint = 0xffffff) {
+  gltf.scene.updateMatrixWorld(true);
+  const sourceParts = [];
+  const bounds = new THREE.Box3();
+  gltf.scene.traverse(node => {
+    if (!node.isMesh || !node.geometry) return;
+    const geometry = node.geometry.clone();
+    geometry.applyMatrix4(node.matrixWorld);
+    geometry.computeBoundingBox();
+    if (!geometry.boundingBox) return;
+    bounds.union(geometry.boundingBox);
+    const sourceMaterials = Array.isArray(node.material) ? node.material : [node.material];
+    const materials = sourceMaterials.map(sourceMaterial => {
+      const material = sourceMaterial.clone();
+      if (material.color) material.color.multiply(new THREE.Color(colorTint));
+      // Preserve glTF base-color, normal, roughness, metalness and AO maps.
+      // Leaf cards need both sides visible in a mobile outdoor scene.
+      material.side = THREE.DoubleSide;
+      for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) {
+        const map = material[key];
+        if (map) {
+          map.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+          map.generateMipmaps = true;
+        }
+      }
+      material.needsUpdate = true;
+      return material;
+    });
+    sourceParts.push({ geometry, materials });
+  });
+  if (!sourceParts.length || bounds.isEmpty()) throw new Error('Tree GLB contains no renderable mesh parts');
+  const height = Math.max(0.001, bounds.max.y - bounds.min.y);
+  const scale = targetHeight / height;
+  const centerX = (bounds.min.x + bounds.max.x) * 0.5;
+  const centerZ = (bounds.min.z + bounds.max.z) * 0.5;
+  const parts = sourceParts.map(part => {
+    part.geometry.translate(-centerX, -bounds.min.y, -centerZ);
+    part.geometry.scale(scale, scale, scale);
+    part.geometry.computeBoundingSphere();
+    return part;
+  });
+  return { parts, height: targetHeight };
+}
+
 function refreshNatureAssetInstances() {
   for (const chunk of voxelChunks.values()) {
     for (const mesh of [...(chunk.treeMeshes || []), ...(chunk.rockMeshes || []), ...(chunk.undergrowthMeshes || [])]) {
       worldRoot.remove(mesh);
       const sharedGeometry = [meadowGrassGeometry,fallbackGrassGeometry,treeTrunkGeometry,treeCanopyGeometry,shrubGeometry,rockGeometry,
-        ...realisticTreeModels.map(model=>model&&model.geometry),realisticRockModel&&realisticRockModel.geometry,
+        ...realisticTreeModels.flatMap(model => model ? model.parts.map(part => part.geometry) : []),realisticRockModel&&realisticRockModel.geometry,
         realisticShrubModel&&realisticShrubModel.geometry,realisticFernModel&&realisticFernModel.geometry,realisticGroundcoverModel&&realisticGroundcoverModel.geometry];
       if (mesh.geometry && !sharedGeometry.includes(mesh.geometry)) mesh.geometry.dispose();
     }
@@ -849,17 +896,15 @@ function addFallbackTreeMeshes(chunk, placements) {
 function addTreeModelsToChunk(chunk) {
   const placements = chunk.treePlacements || [];
   const available = realisticTreeModels.map((model, index) => ({ model, index }))
-    .filter(entry => entry.model && entry.model.geometry && entry.model.material);
+    .filter(entry => entry.model && entry.model.parts && entry.model.parts.length);
   if (!placements.length) return;
   if (!available.length) {
     addFallbackTreeMeshes(chunk, placements);
     return;
   }
 
-  // Render every tree placement with a real imported GLB. Group instances by
-  // species so each species costs one draw call per streamed chunk, rather
-  // than creating one mesh per tree or silently replacing most trees with
-  // primitive cone silhouettes.
+  // Each GLB species keeps all of its original mesh parts and PBR materials.
+  // A separate InstancedMesh per part shares the same per-tree transforms.
   const buckets = available.map(entry => ({ ...entry, placements: [] }));
   for (const p of placements) {
     const speciesIndex = Math.min(available.length - 1,
@@ -870,36 +915,35 @@ function addTreeModelsToChunk(chunk) {
   const dummy = new THREE.Object3D();
   for (const bucket of buckets) {
     if (!bucket.placements.length) continue;
-    const mesh = new THREE.InstancedMesh(
-      bucket.model.geometry, bucket.model.material, bucket.placements.length
-    );
-    bucket.placements.forEach((p, index) => {
-      // Small independent height/width variation makes repeated source models
-      // read as a natural stand instead of a row of identical copies.
-      const shape = 0.88 + terrainNoise(p.x * 0.37, p.z * 0.37, 307) * 0.13;
-      dummy.position.set(p.x, p.y, p.z);
-      dummy.rotation.set(0, p.yaw, 0);
-      dummy.scale.set(p.scale * shape, p.scale * (0.91 + shape * 0.09), p.scale * shape);
-      dummy.updateMatrix();
-      mesh.setMatrixAt(index, dummy.matrix);
-      if (mesh.setColorAt) {
-        const variation = 0.94 + terrainNoise(p.x * 0.61, p.z * 0.61, 313) * 0.10;
-        mesh.setColorAt(index, new THREE.Color(variation, variation * 1.015, variation * 0.97));
-      }
+    bucket.model.parts.forEach((part, partIndex) => {
+      const mesh = new THREE.InstancedMesh(
+        part.geometry, part.materials.length === 1 ? part.materials[0] : part.materials,
+        bucket.placements.length
+      );
+      bucket.placements.forEach((p, index) => {
+        const shape = 0.88 + terrainNoise(p.x * 0.37, p.z * 0.37, 307) * 0.13;
+        dummy.position.set(p.x, p.y, p.z);
+        dummy.rotation.set(0, p.yaw, 0);
+        dummy.scale.set(p.scale * shape, p.scale * (0.91 + shape * 0.09), p.scale * shape);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(index, dummy.matrix);
+        if (mesh.setColorAt) {
+          const variation = 0.94 + terrainNoise(p.x * 0.61, p.z * 0.61, 313) * 0.10;
+          mesh.setColorAt(index, new THREE.Color(variation, variation * 1.015, variation * 0.97));
+        }
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      mesh.frustumCulled = true;
+      mesh.castShadow = false;
+      mesh.receiveShadow = true;
+      mesh.name = `PBR ${bucket.index === 0 ? 'broadleaf' : 'pine'} tree part ${partIndex}`;
+      chunk.treeMeshes.push(mesh);
+      chunk.meshes.push(mesh);
+      worldRoot.add(mesh);
     });
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    mesh.frustumCulled = true;
-    mesh.castShadow = false;
-    mesh.receiveShadow = true;
-    mesh.name = bucket.index === 0 ? 'Instanced realistic broadleaf GLB trees'
-      : 'Instanced realistic pine GLB trees';
-    chunk.treeMeshes.push(mesh);
-    chunk.meshes.push(mesh);
-    worldRoot.add(mesh);
   }
 }
-
 function addRockModelsToChunk(chunk) {
   const placements = chunk.rockPlacements || [];
   if (realisticRockModel && placements.length) {
@@ -1005,7 +1049,9 @@ function loadNatureModels() {
   treeSources.forEach((source, index) => {
     natureModelLoader.load(source.url, (gltf) => {
       try {
-        realisticTreeModels[index] = prepareNatureModel(gltf, source.height, true, source.tint);
+        realisticTreeModels[index] = prepareTreeModel(gltf, source.height, source.tint);
+        const partCount = realisticTreeModels[index].parts.length;
+        console.info(`Loaded ${index === 0 ? 'broadleaf' : 'pine'} tree with ${partCount} mesh parts and preserved PBR materials.`);
         refreshNatureAssetInstances();
       } catch (error) {
         console.warn('Could not prepare realistic tree model.', error);
@@ -1151,7 +1197,7 @@ function buildVoxelChunk(cx, cz) {
 }
 
 function disposeVoxelChunk(chunk) {
-  const shared = [meadowGrassGeometry,fallbackGrassGeometry,treeTrunkGeometry,treeCanopyGeometry,shrubGeometry,rockGeometry,...realisticTreeModels.map(model=>model&&model.geometry),realisticRockModel&&realisticRockModel.geometry,realisticShrubModel&&realisticShrubModel.geometry,realisticFernModel&&realisticFernModel.geometry,realisticGroundcoverModel&&realisticGroundcoverModel.geometry];
+  const shared = [meadowGrassGeometry,fallbackGrassGeometry,treeTrunkGeometry,treeCanopyGeometry,shrubGeometry,rockGeometry,...realisticTreeModels.flatMap(model => model ? model.parts.map(part => part.geometry) : []),realisticRockModel&&realisticRockModel.geometry,realisticShrubModel&&realisticShrubModel.geometry,realisticFernModel&&realisticFernModel.geometry,realisticGroundcoverModel&&realisticGroundcoverModel.geometry];
   for(const mesh of chunk.meshes) {
     if(mesh.geometry && !shared.includes(mesh.geometry)) mesh.geometry.dispose();
   }
@@ -1220,7 +1266,7 @@ function loadVoxelWorld(seed = worldSeed, worldName = activeWorldName) {
     scene.remove(worldRoot);
     for(const chunk of voxelChunks.values()) {
       for(const mesh of chunk.meshes) {
-        if(mesh.geometry && ![meadowGrassGeometry,fallbackGrassGeometry,treeTrunkGeometry,treeCanopyGeometry,shrubGeometry,rockGeometry,...realisticTreeModels.map(model=>model&&model.geometry),realisticRockModel&&realisticRockModel.geometry].includes(mesh.geometry)) mesh.geometry.dispose();
+        if(mesh.geometry && ![meadowGrassGeometry,fallbackGrassGeometry,treeTrunkGeometry,treeCanopyGeometry,shrubGeometry,rockGeometry,...realisticTreeModels.flatMap(model => model ? model.parts.map(part => part.geometry) : []),realisticRockModel&&realisticRockModel.geometry].includes(mesh.geometry)) mesh.geometry.dispose();
       }
     }
   }
