@@ -498,7 +498,7 @@ function addMeadowGrassToChunk(chunk) {
       * Math.cos(gz * 0.17 - Math.sin(gx * 0.09) * 1.3);
     const fine = Math.sin(gx * 0.43 + gz * 0.31) * Math.cos(gz * 0.37 - gx * 0.23);
     const patchDensity = 0.86 + broad * 0.10 + fine * 0.05;
-    if (Math.abs(gz-trailCenterZ(gx))<1.9 || random() > patchDensity) continue;
+    if (random() > patchDensity) continue;
     const cellX = Math.floor(localX / cellSize), cellZ = Math.floor(localZ / cellSize);
     let crowded = false;
     for (let oz = -1; oz <= 1 && !crowded; oz++) {
@@ -620,9 +620,6 @@ const canopyMaterial = addSurfaceDetail(new THREE.MeshStandardMaterial({color:0x
 const shrubMaterial = addSurfaceDetail(new THREE.MeshStandardMaterial({color:0x526d3c,roughness:0.96,flatShading:false}), 1403, 'foliage', 0.025);
 const rockMaterial = addSurfaceDetail(new THREE.MeshStandardMaterial({color:0x77766d,roughness:0.98,flatShading:false}), 1404, 'stone', 0.085);
 const flowerMaterial = addSurfaceDetail(new THREE.MeshStandardMaterial({color:0xd6c58a,roughness:0.9}), 1405, 'foliage', 0.012);
-function trailCenterZ(x) {
-  return Math.sin(x*0.035+(worldSeed%997)*0.013)*7+Math.sin(x*0.009+1.7)*12-12;
-}
 
 // CC0 textured GLB assets. Models are normalized to game scale once, then
 // rendered as InstancedMeshes so chunk streaming does not create one draw call per tree.
@@ -909,25 +906,25 @@ function addNatureToChunk(chunk) {
   const groundcoverPlacements=[];
   for(let i=0;i<36&&treePlacements.length<4;i++){
     const x=x0+1+random()*14,z=z0+1+random()*14;
-    if(Math.abs(z-trailCenterZ(x))<3.1||voxelTerrainSlope(x,z)>0.68)continue;
+    if(voxelTerrainSlope(x,z)>0.68)continue;
     treePlacements.push({x,y:voxelTerrainHeight(x,z),z,scale:0.86+random()*0.34,yaw:random()*Math.PI*2,variant:random()});
   }
   for(let i=0;i<42&&shrubPlacements.length<3;i++){
     const x=x0+random()*16,z=z0+random()*16;
-    if(Math.abs(z-trailCenterZ(x))<2.1)continue;
+    
     shrubPlacements.push({x,y:voxelTerrainHeight(x,z),z,scale:0.82+random()*0.45,yaw:random()*Math.PI*2});
   }
   for(let i=0;i<27&&rockPlacements.length<3;i++){
-    const x=x0+random()*16,z=z0+random()*16;if(Math.abs(z-trailCenterZ(x))<2)continue;
+    const x=x0+random()*16,z=z0+random()*16;
     const size=0.22+random()*0.65;
     rockPlacements.push({x,y:voxelTerrainHeight(x,z),z,scale:0.45+random()*0.65,rx:random()*0.5,yaw:random()*Math.PI*2,rz:random()*0.4});
   }
   for(let i=0;i<54&&fernPlacements.length<3;i++){
-    const x=x0+random()*16,z=z0+random()*16;if(Math.abs(z-trailCenterZ(x))<2)continue;
+    const x=x0+random()*16,z=z0+random()*16;
     fernPlacements.push({x,y:voxelTerrainHeight(x,z),z,scale:0.8+random()*0.55,yaw:random()*Math.PI*2});
   }
   for(let i=0;i<36&&groundcoverPlacements.length<4;i++){
-    const x=x0+random()*16,z=z0+random()*16;if(Math.abs(z-trailCenterZ(x))<2.3)continue;
+    const x=x0+random()*16,z=z0+random()*16;
     groundcoverPlacements.push({x,y:voxelTerrainHeight(x,z),z,scale:0.65+random()*0.45,yaw:random()*Math.PI*2});
   }
   chunk.treePlacements=treePlacements;
@@ -962,20 +959,15 @@ function buildVoxelChunk(cx, cz) {
       const slope = voxelTerrainSlope(x, z);
       const rockBlend = THREE.MathUtils.smoothstep(slope, 0.48, 1.18)
         * 0.82 + THREE.MathUtils.smoothstep(y, 34, 55) * 0.38;
-      const soilBlend = (1 - rockBlend) * THREE.MathUtils.smoothstep(slope, 0.18, 0.62) * 0.62;
-      const pathDistance = Math.abs(z - trailCenterZ(x));
-      const pathBlend = 1 - THREE.MathUtils.smoothstep(pathDistance, 1.15, 2.7);
-      // Broad, low-frequency colour drift prevents the meadow from reading as
-      // one flat green sheet while keeping the texture continuous across chunks.
-      const meadowNoise = terrainNoise(x * 0.042, z * 0.042, 71) * 0.7
+      // The former path's warm brown soil tint now covers the whole terrain.
+      const dirtNoise = terrainNoise(x * 0.042, z * 0.042, 71) * 0.7
         + terrainNoise(x * 0.13, z * 0.13, 73) * 0.3;
-      const meadowTint = new THREE.Color().setRGB(
-        1.0 + meadowNoise * 0.035,
-        0.98 + meadowNoise * 0.03,
-        0.94 + meadowNoise * 0.025
-      );
-      const vertexColor = meadowTint.lerp(soilTint, Math.max(soilBlend, pathBlend * 0.78))
-        .lerp(rockTint, Math.min(0.94, rockBlend));
+      const dirtTint = soilTint.clone().multiply(new THREE.Color().setRGB(
+        0.96 + dirtNoise * 0.055,
+        0.96 + dirtNoise * 0.05,
+        0.94 + dirtNoise * 0.045
+      ));
+      const vertexColor = dirtTint.lerp(rockTint, Math.min(0.94, rockBlend));
       pos.push(x, y, z);
       col.push(vertexColor.r, vertexColor.g, vertexColor.b);
       uv.push(x / 1.3, z / 1.3);
