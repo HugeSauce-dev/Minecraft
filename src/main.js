@@ -674,6 +674,10 @@ function refreshNatureAssetInstances() {
   for (const chunk of voxelChunks.values()) {
     for (const mesh of [...(chunk.treeMeshes || []), ...(chunk.rockMeshes || []), ...(chunk.undergrowthMeshes || [])]) {
       worldRoot.remove(mesh);
+      const sharedGeometry = [meadowGrassGeometry,fallbackGrassGeometry,treeTrunkGeometry,treeCanopyGeometry,shrubGeometry,rockGeometry,
+        ...realisticTreeModels.map(model=>model&&model.geometry),realisticRockModel&&realisticRockModel.geometry,
+        realisticShrubModel&&realisticShrubModel.geometry,realisticFernModel&&realisticFernModel.geometry,realisticGroundcoverModel&&realisticGroundcoverModel.geometry];
+      if (mesh.geometry && !sharedGeometry.includes(mesh.geometry)) mesh.geometry.dispose();
     }
     chunk.meshes = chunk.meshes.filter(mesh =>
       !(chunk.treeMeshes || []).includes(mesh) && !(chunk.rockMeshes || []).includes(mesh) && !(chunk.undergrowthMeshes || []).includes(mesh)
@@ -990,7 +994,7 @@ function buildVoxelChunk(cx, cz) {
 }
 
 function disposeVoxelChunk(chunk) {
-  const shared = [meadowGrassGeometry,fallbackGrassGeometry,treeTrunkGeometry,treeCanopyGeometry,shrubGeometry,rockGeometry,...realisticTreeModels.map(model=>model&&model.geometry),realisticRockModel&&realisticRockModel.geometry];
+  const shared = [meadowGrassGeometry,fallbackGrassGeometry,treeTrunkGeometry,treeCanopyGeometry,shrubGeometry,rockGeometry,...realisticTreeModels.map(model=>model&&model.geometry),realisticRockModel&&realisticRockModel.geometry,realisticShrubModel&&realisticShrubModel.geometry,realisticFernModel&&realisticFernModel.geometry,realisticGroundcoverModel&&realisticGroundcoverModel.geometry];
   for(const mesh of chunk.meshes) {
     if(mesh.geometry && !shared.includes(mesh.geometry)) mesh.geometry.dispose();
   }
