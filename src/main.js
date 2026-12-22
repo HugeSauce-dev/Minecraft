@@ -889,9 +889,7 @@ function loadNatureModels() {
 // Asset loading is intentionally asynchronous; streamed chunks use compact LOD until each GLB is ready.
 loadNatureModels();
 
-function trailCenterZ(x) {
-  return Math.sin(x*0.035+(worldSeed%997)*0.013)*7+Math.sin(x*0.009+1.7)*12-12;
-}
+
 function addNatureToChunk(chunk) {
   if(!worldRoot||chunk.natureAdded)return;
   chunk.natureAdded=true;
