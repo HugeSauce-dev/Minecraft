@@ -233,41 +233,73 @@ function createPlainsGroundTextures(seed = 731942) {
   };
 }
 function createGrassTuftGeometry() {
-  // Fuller ground-cover clump: broad, curved 3D blades fan outward from
-  // several nearby roots, creating an overlapping meadow silhouette.
+  // Low, spreading meadow carpet: short curved blades plus tiny three-leaf
+  // clover rosettes. The broad footprint hides soil without tall spiky tufts.
   const positions = [], uvs = [], colors = [], indices = [];
   const bladeColors = [0x647d3c, 0x78904a, 0x526c35, 0x82964b,
     0x5c7838, 0x718844, 0x8b9950, 0x58743a, 0x6d8540];
-  for (let blade = 0; blade < 22; blade++) {
+  for (let blade = 0; blade < 12; blade++) {
     const angle = blade * 2.399963 + Math.sin(blade * 4.17) * 0.24;
     const dx = Math.cos(angle), dz = Math.sin(angle);
     const px = -dz, pz = dx;
     const base = positions.length / 3;
-    const rootRadius = 0.025 + (blade % 3) * 0.022;
+    const rootRadius = 0.035 + (blade % 4) * 0.018;
     const rootX = dx * rootRadius, rootZ = dz * rootRadius;
-    const height = 0.28 + ((blade * 7) % 9) * 0.034;
-    const width = 0.032 + (blade % 5) * 0.008;
-    const bendDirection = 0.075 + (blade % 3) * 0.025;
-    const bladeColor = new THREE.Color(bladeColors[blade]);
-    for (let segment = 0; segment <= 4; segment++) {
-      const t = segment / 4;
+    const height = 0.075 + ((blade * 7) % 7) * 0.009;
+    const width = 0.022 + (blade % 4) * 0.005;
+    const bendDirection = 0.035 + (blade % 3) * 0.012;
+    const bladeColor = new THREE.Color(bladeColors[blade % bladeColors.length]);
+    for (let segment = 0; segment <= 3; segment++) {
+      const t = segment / 3;
       const bend = t * t * bendDirection;
-      const sideSway = Math.sin(t * Math.PI) * ((blade % 2) ? 0.026 : -0.022);
+      const sideSway = Math.sin(t * Math.PI) * ((blade % 2) ? 0.014 : -0.012);
       const centerX = rootX + dx * bend + px * sideSway;
       const centerZ = rootZ + dz * bend + pz * sideSway;
-      const half = width * Math.pow(1 - t, 0.78) + 0.001;
-      const shade = 0.72 + t * 0.30 + (blade % 2) * 0.025;
+      const half = width * Math.pow(1 - t, 0.78) + 0.0008;
+      const shade = 0.76 + t * 0.26 + (blade % 2) * 0.025;
       positions.push(centerX - px * half, height * t, centerZ - pz * half);
       positions.push(centerX + px * half, height * t, centerZ + pz * half);
       uvs.push(0, t, 1, t);
       colors.push(bladeColor.r * shade, bladeColor.g * shade, bladeColor.b * shade);
       colors.push(bladeColor.r * shade, bladeColor.g * shade, bladeColor.b * shade);
-      if (segment < 4) {
+      if (segment < 3) {
         const v = base + segment * 2;
         indices.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
       }
     }
   }
+
+  // Three small, slightly cupped leaflets make each clump read as mixed grass
+  // and clover when viewed from above; they remain genuine low-poly 3D leaves.
+  const cloverColors = [0x6f9144, 0x82a34e, 0x587b38, 0x78984a];
+  for (let leaf = 0; leaf < 3; leaf++) {
+    const angle = leaf * (Math.PI * 2 / 3) + 0.28;
+    const dx = Math.cos(angle), dz = Math.sin(angle);
+    const px = -dz, pz = dx;
+    const base = positions.length / 3;
+    const startX = dx * 0.025, startZ = dz * 0.025;
+    const length = 0.095 + (leaf % 2) * 0.012;
+    const halfWidth = 0.026 + (leaf % 2) * 0.003;
+    const leafColor = new THREE.Color(cloverColors[leaf]);
+    for (let segment = 0; segment <= 3; segment++) {
+      const t = segment / 3;
+      const centerX = startX + dx * length * t;
+      const centerZ = startZ + dz * length * t;
+      const profile = Math.sin(Math.PI * t) * halfWidth;
+      const lift = 0.009 + Math.sin(Math.PI * t) * 0.009;
+      const shade = 0.88 + t * 0.12;
+      positions.push(centerX - px * profile, lift, centerZ - pz * profile);
+      positions.push(centerX + px * profile, lift + 0.002, centerZ + pz * profile);
+      uvs.push(0, t, 1, t);
+      colors.push(leafColor.r * shade, leafColor.g * shade, leafColor.b * shade);
+      colors.push(leafColor.r * shade, leafColor.g * shade, leafColor.b * shade);
+      if (segment < 3) {
+        const v = base + segment * 2;
+        indices.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
+      }
+    }
+  }
+
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
@@ -553,7 +585,7 @@ function addMeadowGrassToChunk(chunk) {
   // Mild broad density fields form irregular meadow patches without empty chunk seams.
   // Dense overlapping meadow coverage: enough clumps to hide the brown soil
   // between blades while keeping instancing practical for mobile GPUs.
-  const grassCount = 1050;
+  const grassCount = 1650;
   const grass = new THREE.InstancedMesh(geometry, material, grassCount);
   grass.name = (useModel ? 'CC0 meadow grass model · ' : 'Fallback 3D grass · ')
     + voxelChunkKey(chunk.cx, chunk.cz);
@@ -562,10 +594,10 @@ function addMeadowGrassToChunk(chunk) {
   grass.receiveShadow = false;
   const random = voxelChunkRandom(chunk.cx + 104729, chunk.cz - 130363);
   const dummy = new THREE.Object3D();
-  const cellSize = 0.28;
+  const cellSize = 0.18;
   const grid = new Map();
   const accepted = [];
-  const minDistanceSq = 0.025;
+  const minDistanceSq = 0.009;
   let attempts = 0;
   while (accepted.length < grassCount && attempts < grassCount * 12) {
     attempts++;
@@ -576,7 +608,7 @@ function addMeadowGrassToChunk(chunk) {
     const broad = Math.sin(gx * 0.19 + Math.sin(gz * 0.11) * 1.6)
       * Math.cos(gz * 0.17 - Math.sin(gx * 0.09) * 1.3);
     const fine = Math.sin(gx * 0.43 + gz * 0.31) * Math.cos(gz * 0.37 - gx * 0.23);
-    const patchDensity = 0.96 + broad * 0.025 + fine * 0.015;
+    const patchDensity = 0.985 + broad * 0.01 + fine * 0.005;
     if (random() > patchDensity) continue;
     const cellX = Math.floor(localX / cellSize), cellZ = Math.floor(localZ / cellSize);
     let crowded = false;
@@ -602,9 +634,9 @@ function addMeadowGrassToChunk(chunk) {
       const slope = voxelTerrainSlope(gx, gz);
       // Meadow grass naturally thins out on steep rock faces and escarpments.
       if (slope > 0.92) continue;
-      const scale = 1.04 + random() * 0.42;
-      const heightScale = 0.88 + random() * 0.42;
-      dummy.position.set(gx, voxelTerrainHeight(gx, gz) + 0.012, gz);
+      const scale = 1.12 + random() * 0.48;
+      const heightScale = 0.92 + random() * 0.22;
+      dummy.position.set(gx, voxelTerrainHeight(gx, gz) + 0.008, gz);
       dummy.scale.set(scale, scale * heightScale, scale);
       const normal = voxelTerrainNormal(gx, gz);
       const align = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal);
