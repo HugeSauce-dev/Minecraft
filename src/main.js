@@ -419,8 +419,85 @@ applyPhotoGroundMap('displacement', THREE.NoColorSpace);
 // Meadow grass asset: CC0 GLB, 288 triangles, loaded once and instanced per chunk.
 const MEADOW_GRASS_MODEL_URL = 'https://cdn.3dassets.dev/assets/28386/v1/model.glb';
 const fallbackGrassGeometry = createGrassTuftGeometry();
+function createGrassPbrMaps() {
+  // Small seamless blade atlas: albedo variation, fine raised veins, and
+  // high-roughness response. Every instanced blade uses real 3D geometry;
+  // these maps add material-scale detail without expensive per-blade meshes.
+  const size = 128;
+  const colorCanvas = document.createElement('canvas');
+  const normalCanvas = document.createElement('canvas');
+  const roughCanvas = document.createElement('canvas');
+  for (const canvas of [colorCanvas, normalCanvas, roughCanvas]) {
+    canvas.width = canvas.height = size;
+  }
+  const color = colorCanvas.getContext('2d');
+  const normal = normalCanvas.getContext('2d');
+  const rough = roughCanvas.getContext('2d');
+  const gradient = color.createLinearGradient(0, 0, size, 0);
+  gradient.addColorStop(0, '#344b25');
+  gradient.addColorStop(0.18, '#617d36');
+  gradient.addColorStop(0.48, '#8da34b');
+  gradient.addColorStop(0.72, '#587333');
+  gradient.addColorStop(1, '#293f20');
+  color.fillStyle = gradient;
+  color.fillRect(0, 0, size, size);
+  const light = color.createLinearGradient(0, 0, 0, size);
+  light.addColorStop(0, 'rgba(190,190,112,0.12)');
+  light.addColorStop(0.42, 'rgba(255,255,190,0.02)');
+  light.addColorStop(1, 'rgba(12,28,10,0.30)');
+  color.fillStyle = light;
+  color.fillRect(0, 0, size, size);
+  // Fine longitudinal veins and subtle irregular fibers.
+  for (let i = 0; i < 34; i++) {
+    const x = 4 + Math.random() * (size - 8);
+    color.strokeStyle = i % 3 === 0 ? 'rgba(190,190,112,0.20)' : 'rgba(20,39,15,0.16)';
+    color.lineWidth = 0.45 + Math.random() * 0.8;
+    color.beginPath();
+    color.moveTo(x, size);
+    color.quadraticCurveTo(x + (Math.random() - 0.5) * 12, size * 0.48,
+      x + (Math.random() - 0.5) * 5, 0);
+    color.stroke();
+  }
+  normal.fillStyle = 'rgb(128,128,255)';
+  normal.fillRect(0, 0, size, size);
+  for (let i = 0; i < 42; i++) {
+    const x = 3 + Math.random() * (size - 6);
+    normal.strokeStyle = i % 2 ? 'rgb(116,139,248)' : 'rgb(140,117,248)';
+    normal.lineWidth = 1 + Math.random() * 1.2;
+    normal.beginPath();
+    normal.moveTo(x, size);
+    normal.quadraticCurveTo(x + (Math.random() - 0.5) * 10, size * 0.5, x, 0);
+    normal.stroke();
+  }
+  rough.fillStyle = 'rgb(232,232,232)';
+  rough.fillRect(0, 0, size, size);
+  for (let i = 0; i < 700; i++) {
+    const value = 205 + Math.floor(Math.random() * 46);
+    rough.fillStyle = `rgb(${value},${value},${value})`;
+    rough.fillRect(Math.random() * size, Math.random() * size, 1, 1);
+  }
+  const texture = (canvas, colorSpace = THREE.NoColorSpace) => {
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = colorSpace;
+    map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    map.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+    map.generateMipmaps = true;
+    map.minFilter = THREE.LinearMipmapLinearFilter;
+    map.magFilter = THREE.LinearFilter;
+    return map;
+  };
+  return {
+    map: texture(colorCanvas, THREE.SRGBColorSpace),
+    normalMap: texture(normalCanvas),
+    roughnessMap: texture(roughCanvas)
+  };
+}
+const grassPbrMaps = createGrassPbrMaps();
 const fallbackGrassMaterial = new THREE.MeshStandardMaterial({
-  color: 0xffffff, vertexColors: true, roughness: 0.96, metalness: 0,
+  color: 0xffffff, vertexColors: true,
+  map: grassPbrMaps.map, normalMap: grassPbrMaps.normalMap,
+  normalScale: new THREE.Vector2(0.55, 0.55),
+  roughnessMap: grassPbrMaps.roughnessMap, roughness: 1, metalness: 0,
   side: THREE.DoubleSide
 });
 let meadowGrassGeometry = null;
