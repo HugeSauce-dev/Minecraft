@@ -325,9 +325,9 @@ function updateVoxelGroundTextures(seed) {
 let photoGroundTexturesLoaded = false;
 const groundTextureLoader = new THREE.TextureLoader();
 const photoGroundTextureUrls = {
-  color: 'https://cdn.meshy.ai/ti_w:1024,q:82/landing-assets/textures/grass/wild-meadow-grass/wild-meadow-grass-color.webp',
-  normal: 'https://cdn.meshy.ai/ti_w:1024,q:82/landing-assets/textures/grass/wild-meadow-grass/wild-meadow-grass-normal.webp',
-  roughness: 'https://cdn.meshy.ai/ti_w:1024,q:82/landing-assets/textures/grass/wild-meadow-grass/wild-meadow-grass-roughness.webp'
+  color: 'https://cdn.meshy.ai/landing-assets/textures/grass/wild-meadow-grass/wild-meadow-grass-color.webp',
+  normal: 'https://cdn.meshy.ai/landing-assets/textures/grass/wild-meadow-grass/wild-meadow-grass-normal.webp',
+  roughness: 'https://cdn.meshy.ai/landing-assets/textures/grass/wild-meadow-grass/wild-meadow-grass-roughness.webp'
 };
 const loadPhotoGroundMap = (url, colorSpace) => new Promise((resolve, reject) => {
   groundTextureLoader.load(url, texture => {
