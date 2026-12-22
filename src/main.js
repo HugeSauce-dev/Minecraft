@@ -561,7 +561,7 @@ const shrubMaterial = new THREE.MeshStandardMaterial({color:0x526d3c,roughness:1
 const rockMaterial = new THREE.MeshStandardMaterial({color:0x77766d,roughness:1,flatShading:true});
 const flowerMaterial = new THREE.MeshStandardMaterial({color:0xd6c58a,roughness:1});
 function trailCenterZ(x) {
-  return Math.sin(x*0.035+(worldSeed%997)*0.013)*7+Math.sin(x*0.009+1.7)*12;
+  return Math.sin(x*0.035+(worldSeed%997)*0.013)*7+Math.sin(x*0.009+1.7)*12-12;
 }
 function addNatureToChunk(chunk) {
   if(!worldRoot||chunk.natureAdded)return;
@@ -671,6 +671,12 @@ function buildVoxelChunk(cx, cz) {
   addNatureToChunk(chunk);
 }
 
+function disposeVoxelChunk(chunk) {
+  const shared = [meadowGrassGeometry,fallbackGrassGeometry,treeTrunkGeometry,treeCanopyGeometry,shrubGeometry,rockGeometry];
+  for(const mesh of chunk.meshes) {
+    if(mesh.geometry && !shared.includes(mesh.geometry)) mesh.geometry.dispose();
+  }
+}
 function updateVoxelChunks() {
   if (!worldRoot || !player) return;
   const cx = Math.floor(player.position.x / VOXEL_CHUNK_SIZE);
@@ -704,6 +710,7 @@ function updateVoxelChunks() {
   for(const [key,chunk] of voxelChunks) {
     if(Math.abs(chunk.cx-cx)>VOXEL_KEEP_RADIUS || Math.abs(chunk.cz-cz)>VOXEL_KEEP_RADIUS) {
       worldRoot.remove(...chunk.meshes);
+      disposeVoxelChunk(chunk);
       voxelChunks.delete(key);
     }
   }
