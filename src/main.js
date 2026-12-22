@@ -368,47 +368,50 @@ function updateVoxelGroundTextures(seed) {
   for (const texture of Object.values(previous)) texture.dispose();
 }
 
-// Photorealistic seamless wild-meadow PBR maps from ambientCG, distributed by
-// Meshy under CC0. The 1K CDN variants keep mobile texture memory reasonable.
-// Procedural maps remain active as a fallback if any remote map fails.
+// Photorealistic seamless wild-meadow PBR maps. Load each channel separately:
+// one unavailable CDN file must not prevent the other working maps from applying.
 let photoGroundTexturesLoaded = false;
 const groundTextureLoader = new THREE.TextureLoader();
 const photoGroundTextureUrls = {
-  // Meshy's image CDN requires its transform segment for these landing assets.
-  // Keep the delivered maps at 1K for mobile memory and bandwidth.
   color: 'https://cdn.meshy.ai/ti_w:1024,q:82/landing-assets/textures/grass/wild-meadow-grass/wild-meadow-grass-color.webp',
   normal: 'https://cdn.meshy.ai/ti_w:1024,q:82/landing-assets/textures/grass/wild-meadow-grass/wild-meadow-grass-normal.webp',
   roughness: 'https://cdn.meshy.ai/ti_w:1024,q:82/landing-assets/textures/grass/wild-meadow-grass/wild-meadow-grass-roughness.webp'
 };
-const loadPhotoGroundMap = (url, colorSpace) => new Promise((resolve, reject) => {
-  groundTextureLoader.load(url, texture => {
+function applyPhotoGroundMap(channel, colorSpace) {
+  groundTextureLoader.load(photoGroundTextureUrls[channel], texture => {
     texture.colorSpace = colorSpace;
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    // Terrain UVs are already in world meters (/3.2), so a 1:1 repeat here
+    // preserves the same texture scale across chunk boundaries.
     texture.repeat.set(1, 1);
     texture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
     texture.generateMipmaps = true;
     texture.minFilter = THREE.LinearMipmapLinearFilter;
     texture.magFilter = THREE.LinearFilter;
-    resolve(texture);
-  }, undefined, reject);
-});
-Promise.all([
-  loadPhotoGroundMap(photoGroundTextureUrls.color, THREE.SRGBColorSpace),
-  loadPhotoGroundMap(photoGroundTextureUrls.normal, THREE.NoColorSpace),
-  loadPhotoGroundMap(photoGroundTextureUrls.roughness, THREE.NoColorSpace)
-]).then(([colorTexture, normalTexture, roughnessTexture]) => {
-  const previous = voxelGroundTextures;
-  voxelGroundTextures = {colorTexture, normalTexture, roughnessTexture};
-  voxelTerrainMaterial.map = colorTexture;
-  voxelTerrainMaterial.normalMap = normalTexture;
-  voxelTerrainMaterial.roughnessMap = roughnessTexture;
-  voxelTerrainMaterial.normalScale.set(0.82, 0.82);
-  voxelTerrainMaterial.needsUpdate = true;
-  photoGroundTexturesLoaded = true;
-  for (const texture of Object.values(previous)) texture.dispose();
-}).catch(error => {
-  console.warn('Photorealistic meadow maps failed to load; keeping procedural ground fallback.', error);
-});
+    const property = channel === 'color' ? 'map'
+      : channel === 'normal' ? 'normalMap' : 'roughnessMap';
+    const previous = voxelTerrainMaterial[property];
+    voxelTerrainMaterial[property] = texture;
+    if (channel === 'color') {
+      photoGroundTexturesLoaded = true;
+      voxelGroundTextures.colorTexture = texture;
+    } else if (channel === 'normal') {
+      voxelGroundTextures.normalTexture = texture;
+    } else {
+      voxelGroundTextures.roughnessTexture = texture;
+    }
+    // A gentler normal strength keeps the meadow micro-detail from looking
+    // embossed on mobile displays while retaining visible surface texture.
+    if (channel === 'normal') voxelTerrainMaterial.normalScale.set(0.56, 0.56);
+    voxelTerrainMaterial.needsUpdate = true;
+    if (previous && previous !== texture) previous.dispose();
+  }, undefined, error => {
+    console.warn('Meadow ' + channel + ' map failed; using its procedural fallback.', error);
+  });
+}
+applyPhotoGroundMap('color', THREE.SRGBColorSpace);
+applyPhotoGroundMap('normal', THREE.NoColorSpace);
+applyPhotoGroundMap('roughness', THREE.NoColorSpace);
 // Meadow grass asset: CC0 GLB, 288 triangles, loaded once and instanced per chunk.
 const MEADOW_GRASS_MODEL_URL = 'https://cdn.3dassets.dev/assets/28386/v1/model.glb';
 const fallbackGrassGeometry = createGrassTuftGeometry();
