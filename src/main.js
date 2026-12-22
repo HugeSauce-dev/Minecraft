@@ -492,7 +492,7 @@ function addMeadowGrassToChunk(chunk) {
       * Math.cos(gz * 0.17 - Math.sin(gx * 0.09) * 1.3);
     const fine = Math.sin(gx * 0.43 + gz * 0.31) * Math.cos(gz * 0.37 - gx * 0.23);
     const patchDensity = 0.78 + broad * 0.13 + fine * 0.06;
-    if (random() > patchDensity) continue;
+    if (Math.abs(gz-trailCenterZ(gx))<1.9 || random() > patchDensity) continue;
     const cellX = Math.floor(localX / cellSize), cellZ = Math.floor(localZ / cellSize);
     let crowded = false;
     for (let oz = -1; oz <= 1 && !crowded; oz++) {
@@ -610,6 +610,7 @@ function addNatureToChunk(chunk) {
     dummy.position.set(x,voxelTerrainHeight(x,z)+0.16,z);dummy.scale.setScalar(0.65+random()*0.55);
     dummy.updateMatrix();flower.setMatrixAt(wi++,dummy.matrix);
   }
+  shrub.count=si;rock.count=ri;fern.count=fi;flower.count=wi;
   for(const mesh of [trunk,canopy,shrub,rock,fern,flower]){
     mesh.frustumCulled=true;mesh.castShadow=false;mesh.receiveShadow=false;mesh.instanceMatrix.needsUpdate=true;
     chunk.meshes.push(mesh);worldRoot.add(mesh);
@@ -733,7 +734,7 @@ function loadVoxelWorld(seed = worldSeed, worldName = activeWorldName) {
     scene.remove(worldRoot);
     for(const chunk of voxelChunks.values()) {
       for(const mesh of chunk.meshes) {
-        if(mesh.geometry && mesh.geometry !== meadowGrassGeometry && mesh.geometry !== fallbackGrassGeometry) mesh.geometry.dispose();
+        if(mesh.geometry && ![meadowGrassGeometry,fallbackGrassGeometry,treeTrunkGeometry,treeCanopyGeometry,shrubGeometry,rockGeometry].includes(mesh.geometry)) mesh.geometry.dispose();
       }
     }
   }
