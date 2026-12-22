@@ -551,7 +551,9 @@ function addMeadowGrassToChunk(chunk) {
   const material = fallbackGrassMaterial;
   // Seeded blue-noise-like placement removes the old visible 14x14 rows.
   // Mild broad density fields form irregular meadow patches without empty chunk seams.
-  const grassCount = 620;
+  // Dense overlapping meadow coverage: enough clumps to hide the brown soil
+  // between blades while keeping instancing practical for mobile GPUs.
+  const grassCount = 1050;
   const grass = new THREE.InstancedMesh(geometry, material, grassCount);
   grass.name = (useModel ? 'CC0 meadow grass model · ' : 'Fallback 3D grass · ')
     + voxelChunkKey(chunk.cx, chunk.cz);
@@ -560,10 +562,10 @@ function addMeadowGrassToChunk(chunk) {
   grass.receiveShadow = false;
   const random = voxelChunkRandom(chunk.cx + 104729, chunk.cz - 130363);
   const dummy = new THREE.Object3D();
-  const cellSize = 0.42;
+  const cellSize = 0.28;
   const grid = new Map();
   const accepted = [];
-  const minDistanceSq = 0.045;
+  const minDistanceSq = 0.025;
   let attempts = 0;
   while (accepted.length < grassCount && attempts < grassCount * 12) {
     attempts++;
@@ -574,7 +576,7 @@ function addMeadowGrassToChunk(chunk) {
     const broad = Math.sin(gx * 0.19 + Math.sin(gz * 0.11) * 1.6)
       * Math.cos(gz * 0.17 - Math.sin(gx * 0.09) * 1.3);
     const fine = Math.sin(gx * 0.43 + gz * 0.31) * Math.cos(gz * 0.37 - gx * 0.23);
-    const patchDensity = 0.86 + broad * 0.10 + fine * 0.05;
+    const patchDensity = 0.96 + broad * 0.025 + fine * 0.015;
     if (random() > patchDensity) continue;
     const cellX = Math.floor(localX / cellSize), cellZ = Math.floor(localZ / cellSize);
     let crowded = false;
@@ -600,10 +602,10 @@ function addMeadowGrassToChunk(chunk) {
       const slope = voxelTerrainSlope(gx, gz);
       // Meadow grass naturally thins out on steep rock faces and escarpments.
       if (slope > 0.92) continue;
-      const scale = 0.92 + random() * 0.52;
+      const scale = 1.04 + random() * 0.42;
       const heightScale = 0.88 + random() * 0.42;
       dummy.position.set(gx, voxelTerrainHeight(gx, gz) + 0.012, gz);
-      dummy.scale.set(scale * 0.82, scale * heightScale, scale * 0.82);
+      dummy.scale.set(scale, scale * heightScale, scale);
       const normal = voxelTerrainNormal(gx, gz);
       const align = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal);
       const yaw = new THREE.Quaternion().setFromAxisAngle(normal, random() * Math.PI * 2);
