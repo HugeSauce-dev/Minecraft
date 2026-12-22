@@ -525,6 +525,132 @@ function createGrassPbrMaps() {
   };
 }
 const grassPbrMaps = createGrassPbrMaps();
+
+// A continuous, tileable low-grass carpet sits directly over the dirt terrain.
+// This hides the brown base between 3D tufts instead of relying on sparse clumps
+// to cover every square meter. Separate maps provide albedo, surface relief,
+// and roughness while keeping one shared material across streamed chunks.
+function createGrassCarpetMaps() {
+  const size = 512;
+  const colorCanvas = document.createElement('canvas');
+  const normalCanvas = document.createElement('canvas');
+  const roughCanvas = document.createElement('canvas');
+  for (const canvas of [colorCanvas, normalCanvas, roughCanvas]) {
+    canvas.width = canvas.height = size;
+  }
+  const color = colorCanvas.getContext('2d');
+  const normal = normalCanvas.getContext('2d');
+  const rough = roughCanvas.getContext('2d');
+  color.fillStyle = '#527638';
+  color.fillRect(0, 0, size, size);
+  normal.fillStyle = 'rgb(128,128,255)';
+  normal.fillRect(0, 0, size, size);
+  rough.fillStyle = 'rgb(238,238,238)';
+  rough.fillRect(0, 0, size, size);
+  // Dense, short interwoven fibers and tiny clover-like leaf flecks.
+  for (let i = 0; i < 15000; i++) {
+    const x = Math.random() * size, y = Math.random() * size;
+    const length = 2 + Math.random() * 7;
+    const hue = 76 + Math.floor(Math.random() * 34);
+    const light = 27 + Math.floor(Math.random() * 19);
+    color.strokeStyle = 'hsla(' + hue + ',38%,' + light + '%,'
+      + (0.18 + Math.random() * 0.38) + ')';
+    color.lineWidth = 0.6 + Math.random() * 1.2;
+    color.beginPath();
+    color.moveTo(x, y);
+    color.quadraticCurveTo(x + (Math.random() - 0.5) * 3, y - length * 0.55,
+      x + (Math.random() - 0.5) * 5, y - length);
+    color.stroke();
+    const relief = 112 + Math.floor(Math.random() * 32);
+    normal.strokeStyle = 'rgb(' + relief + ',' + (256 - relief) + ',246)';
+    normal.lineWidth = 1;
+    normal.beginPath();
+    normal.moveTo(x, y);
+    normal.lineTo(x + (Math.random() - 0.5) * 2, y - length);
+    normal.stroke();
+    const rv = 205 + Math.floor(Math.random() * 45);
+    rough.fillStyle = 'rgb(' + rv + ',' + rv + ',' + rv + ')';
+    rough.fillRect(x, y, 1, 2);
+  }
+  for (let i = 0; i < 850; i++) {
+    const x = Math.random() * size, y = Math.random() * size;
+    const radius = 1.5 + Math.random() * 3.5;
+    color.fillStyle = ['#72964a','#83a453','#63883e','#91a95a'][i % 4];
+    color.beginPath();
+    color.ellipse(x, y, radius, radius * 0.58, Math.random() * Math.PI, 0, Math.PI * 2);
+    color.fill();
+    color.beginPath();
+    color.ellipse(x + radius * 0.7, y - radius * 0.18, radius * 0.72,
+      radius * 0.48, Math.random() * Math.PI, 0, Math.PI * 2);
+    color.fill();
+  }
+  const makeTexture = (canvas, colorSpace = THREE.NoColorSpace) => {
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = colorSpace;
+    map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    map.repeat.set(1, 1);
+    map.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+    map.generateMipmaps = true;
+    map.minFilter = THREE.LinearMipmapLinearFilter;
+    map.magFilter = THREE.LinearFilter;
+    return map;
+  };
+  return {
+    map: makeTexture(colorCanvas, THREE.SRGBColorSpace),
+    normalMap: makeTexture(normalCanvas),
+    roughnessMap: makeTexture(roughCanvas)
+  };
+}
+const grassCarpetMaps = createGrassCarpetMaps();
+const grassCarpetMaterial = new THREE.MeshStandardMaterial({
+  map: grassCarpetMaps.map,
+  normalMap: grassCarpetMaps.normalMap,
+  normalScale: new THREE.Vector2(0.38, 0.38),
+  roughnessMap: grassCarpetMaps.roughnessMap,
+  roughness: 1,
+  metalness: 0,
+  color: 0xffffff,
+  side: THREE.DoubleSide,
+  polygonOffset: true,
+  polygonOffsetFactor: -1,
+  polygonOffsetUnits: -1
+});
+function createGrassCarpetForChunk(chunk, terrainGeometry) {
+  const geometry = terrainGeometry.clone();
+  const positions = geometry.getAttribute('position');
+  const colors = [];
+  const indices = [];
+  const greenA = new THREE.Color(0xffffff);
+  const greenB = new THREE.Color(0xd8e7c2);
+  for (let i = 0; i < positions.count; i++) {
+    const x = positions.getX(i), z = positions.getZ(i);
+    const slope = voxelTerrainSlope(x, z);
+    const variation = THREE.MathUtils.clamp((slope - 0.42) * 0.45, 0, 0.22);
+    const tint = greenA.clone().lerp(greenB, variation);
+    colors.push(tint.r, tint.g, tint.b);
+    positions.setY(i, positions.getY(i) + 0.018);
+  }
+  const sourceIndex = terrainGeometry.getIndex();
+  const vertexSlopes = Array.from({length:positions.count}, (_, i) =>
+    voxelTerrainSlope(positions.getX(i), positions.getZ(i)));
+  for (let i = 0; i < sourceIndex.count; i += 3) {
+    const a = sourceIndex.getX(i), b = sourceIndex.getX(i + 1), c = sourceIndex.getX(i + 2);
+    if ((vertexSlopes[a] + vertexSlopes[b] + vertexSlopes[c]) / 3 < 0.94) {
+      indices.push(a, b, c);
+    }
+  }
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+  const carpet = new THREE.Mesh(geometry, grassCarpetMaterial);
+  carpet.name = 'Continuous low meadow carpet · ' + voxelChunkKey(chunk.cx, chunk.cz);
+  carpet.frustumCulled = true;
+  chunk.grassCarpet = carpet;
+  chunk.meshes.push(carpet);
+  worldRoot.add(carpet);
+}
+
 const fallbackGrassMaterial = new THREE.MeshStandardMaterial({
   color: 0xffffff, vertexColors: true,
   map: grassPbrMaps.map, normalMap: grassPbrMaps.normalMap,
@@ -1104,8 +1230,9 @@ function buildVoxelChunk(cx, cz) {
   mesh.name = 'Voxel terrain chunk ' + key;
   worldRoot.add(mesh);
 
-  const chunk = {cx, cz, meshes:[mesh], grass:null};
+  const chunk = {cx, cz, meshes:[mesh], grass:null, grassCarpet:null};
   voxelChunks.set(key, chunk);
+  createGrassCarpetForChunk(chunk, geometry);
   addMeadowGrassToChunk(chunk);
   addNatureToChunk(chunk);
 }
