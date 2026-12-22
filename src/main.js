@@ -236,8 +236,8 @@ function createGrassTuftGeometry() {
   // Low, spreading meadow carpet: short curved blades plus tiny three-leaf
   // clover rosettes. The broad footprint hides soil without tall spiky tufts.
   const positions = [], uvs = [], colors = [], indices = [];
-  const bladeColors = [0x647d3c, 0x78904a, 0x526c35, 0x82964b,
-    0x5c7838, 0x718844, 0x8b9950, 0x58743a, 0x6d8540];
+  const bladeColors = [0x536b36, 0x698044, 0x465e2f, 0x74894a,
+    0x5b7439, 0x647b3d, 0x7c8b4a, 0x4f6934, 0x6d8042];
   for (let blade = 0; blade < 12; blade++) {
     const angle = blade * 2.399963 + Math.sin(blade * 4.17) * 0.24;
     const dx = Math.cos(angle), dz = Math.sin(angle);
@@ -271,7 +271,7 @@ function createGrassTuftGeometry() {
 
   // Three small, slightly cupped leaflets make each clump read as mixed grass
   // and clover when viewed from above; they remain genuine low-poly 3D leaves.
-  const cloverColors = [0x6f9144, 0x82a34e, 0x587b38, 0x78984a];
+  const cloverColors = [0x6b8842, 0x7c9650, 0x58743a, 0x718b47];
   for (let leaf = 0; leaf < 3; leaf++) {
     const angle = leaf * (Math.PI * 2 / 3) + 0.28;
     const dx = Math.cos(angle), dz = Math.sin(angle);
@@ -466,11 +466,11 @@ function createGrassPbrMaps() {
   const normal = normalCanvas.getContext('2d');
   const rough = roughCanvas.getContext('2d');
   const gradient = color.createLinearGradient(0, 0, size, 0);
-  gradient.addColorStop(0, '#344b25');
-  gradient.addColorStop(0.18, '#617d36');
-  gradient.addColorStop(0.48, '#8da34b');
-  gradient.addColorStop(0.72, '#587333');
-  gradient.addColorStop(1, '#293f20');
+  gradient.addColorStop(0, '#35472a');
+  gradient.addColorStop(0.18, '#5c713b');
+  gradient.addColorStop(0.48, '#7f9149');
+  gradient.addColorStop(0.72, '#526b36');
+  gradient.addColorStop(1, '#2d4027');
   color.fillStyle = gradient;
   color.fillRect(0, 0, size, size);
   const light = color.createLinearGradient(0, 0, 0, size);
@@ -734,11 +734,11 @@ function addSurfaceDetail(material, seed, pattern, bumpScale = 0.035) {
   material.needsUpdate = true;
   return material;
 }
-const trunkMaterial = addSurfaceDetail(new THREE.MeshStandardMaterial({color:0x59432d,roughness:0.96}), 1401, 'bark', 0.075);
-const canopyMaterial = addSurfaceDetail(new THREE.MeshStandardMaterial({color:0x587342,roughness:0.94,flatShading:false}), 1402, 'foliage', 0.025);
-const shrubMaterial = addSurfaceDetail(new THREE.MeshStandardMaterial({color:0x526d3c,roughness:0.96,flatShading:false}), 1403, 'foliage', 0.025);
-const rockMaterial = addSurfaceDetail(new THREE.MeshStandardMaterial({color:0x77766d,roughness:0.98,flatShading:false}), 1404, 'stone', 0.085);
-const flowerMaterial = addSurfaceDetail(new THREE.MeshStandardMaterial({color:0xd6c58a,roughness:0.9}), 1405, 'foliage', 0.012);
+const trunkMaterial = addSurfaceDetail(new THREE.MeshStandardMaterial({color:0x59412c,roughness:0.96}), 1401, 'bark', 0.075);
+const canopyMaterial = addSurfaceDetail(new THREE.MeshStandardMaterial({color:0x4f6938,roughness:0.94,flatShading:false}), 1402, 'foliage', 0.025);
+const shrubMaterial = addSurfaceDetail(new THREE.MeshStandardMaterial({color:0x657c43,roughness:0.96,flatShading:false}), 1403, 'foliage', 0.025);
+const rockMaterial = addSurfaceDetail(new THREE.MeshStandardMaterial({color:0x817968,roughness:0.98,flatShading:false}), 1404, 'stone', 0.085);
+const flowerMaterial = addSurfaceDetail(new THREE.MeshStandardMaterial({color:0xc9b982,roughness:0.9}), 1405, 'foliage', 0.012);
 
 // CC0 textured GLB assets. Models are normalized to game scale once, then
 // rendered as InstancedMeshes so chunk streaming does not create one draw call per tree.
@@ -757,7 +757,7 @@ let realisticShrubModel = null;
 let realisticFernModel = null;
 let realisticGroundcoverModel = null;
 
-function prepareNatureModel(gltf, targetHeight, doubleSided = false) {
+function prepareNatureModel(gltf, targetHeight, doubleSided = false, colorTint = 0xffffff) {
   gltf.scene.updateMatrixWorld(true);
   let sourceMesh = null;
   gltf.scene.traverse((node) => {
@@ -779,6 +779,9 @@ function prepareNatureModel(gltf, targetHeight, doubleSided = false) {
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
   const material = (Array.isArray(sourceMesh.material) ? sourceMesh.material[0] : sourceMesh.material).clone();
+  // Gently harmonize imported assets with the shared olive-and-earth palette
+  // while preserving their source textures and material response.
+  material.color.multiply(new THREE.Color(colorTint));
   if (doubleSided) material.side = THREE.DoubleSide;
   for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) {
     const map = material[key];
@@ -970,13 +973,13 @@ function addUndergrowthModelsToChunk(chunk) {
 
 function loadNatureModels() {
   const treeSources = [
-    { url: NATURE_MODEL_URLS.broadleaf, height: 6.8 },
-    { url: NATURE_MODEL_URLS.pine, height: 7.1 }
+    { url: NATURE_MODEL_URLS.broadleaf, height: 6.8, tint: 0xc0c99a },
+    { url: NATURE_MODEL_URLS.pine, height: 7.1, tint: 0xb8c58f }
   ];
   treeSources.forEach((source, index) => {
     natureModelLoader.load(source.url, (gltf) => {
       try {
-        realisticTreeModels[index] = prepareNatureModel(gltf, source.height, true);
+        realisticTreeModels[index] = prepareNatureModel(gltf, source.height, true, source.tint);
         refreshNatureAssetInstances();
       } catch (error) {
         console.warn('Could not prepare realistic tree model.', error);
@@ -984,14 +987,14 @@ function loadNatureModels() {
     }, undefined, (error) => console.warn('Realistic tree model failed to load; keeping fallback.', error));
   });
   const undergrowthSources = [
-    {key:'shrub',url:NATURE_MODEL_URLS.shrub,height:0.78},
-    {key:'fern',url:NATURE_MODEL_URLS.fern,height:0.95},
-    {key:'groundcover',url:NATURE_MODEL_URLS.groundcover,height:0.55}
+    {key:'shrub',url:NATURE_MODEL_URLS.shrub,height:0.78,tint:0xc4c995},
+    {key:'fern',url:NATURE_MODEL_URLS.fern,height:0.95,tint:0xb8c58b},
+    {key:'groundcover',url:NATURE_MODEL_URLS.groundcover,height:0.55,tint:0xc9c18c}
   ];
   undergrowthSources.forEach(source => {
     natureModelLoader.load(source.url, (gltf) => {
       try {
-        const model = prepareNatureModel(gltf, source.height, true);
+        const model = prepareNatureModel(gltf, source.height, true, source.tint);
         if (source.key === 'shrub') realisticShrubModel = model;
         else if (source.key === 'fern') realisticFernModel = model;
         else realisticGroundcoverModel = model;
@@ -1001,7 +1004,7 @@ function loadNatureModels() {
   });
   natureModelLoader.load(NATURE_MODEL_URLS.rock, (gltf) => {
     try {
-      realisticRockModel = prepareNatureModel(gltf, 1.05, false);
+      realisticRockModel = prepareNatureModel(gltf, 1.05, false, 0xc4b9a3);
       refreshNatureAssetInstances();
     } catch (error) {
       console.warn('Could not prepare realistic rock model.', error);
