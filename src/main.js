@@ -661,31 +661,29 @@ function loadVoxelWorld(seed = worldSeed, worldName = activeWorldName) {
   const status=document.querySelector('.map-status');
   worldSeed=Number.isFinite(seed)?(seed>>>0):20261220;
   activeWorldName=(worldName||'New World').trim().slice(0,28)||'New World';
-  // Regenerate deterministic ground PBR maps from the selected world seed.
-  updateVoxelGroundTextures(worldSeed);
+  // Map removal mode: clear every streamed terrain/grass chunk and do not
+  // create a replacement world surface or start chunk generation.
   if(worldRoot) {
     scene.remove(worldRoot);
     for(const chunk of voxelChunks.values()) {
-      for (const mesh of chunk.meshes) {
-        if (mesh.geometry && mesh.geometry !== meadowGrassGeometry && mesh.geometry !== fallbackGrassGeometry) {
+      for(const mesh of chunk.meshes) {
+        if(mesh.geometry && mesh.geometry !== meadowGrassGeometry && mesh.geometry !== fallbackGrassGeometry) {
           mesh.geometry.dispose();
         }
       }
     }
   }
-  worldRoot=new THREE.Group();
-  worldRoot.name='Infinite seeded 3D survival terrain · '+activeWorldName;
-  scene.add(worldRoot);
+  worldRoot=null;
   voxelChunks.clear();
   voxelChunkQueue.length=0;
   lastChunkCenterKey='';
-  mapReady=false;
-  player.visible=false;
-  player.position.set(0.5,voxelTerrainHeight(0.5,0.5),0.5);
+  mapReady=true;
+  player.visible=!firstPerson;
+  player.position.set(0.5,0,0.5);
   target.set(player.position.x,player.position.y+1.35,player.position.z);
   const title=document.querySelector('.world-title');
   if(title) title.textContent=activeWorldName;
-  if(status) status.textContent='Generating spawn chunks…';
+  if(status) status.textContent='Empty world · map removed';
 }
 
 // Detailed, mobile-optimized human character with layered outdoor clothing and equipment.
@@ -1108,36 +1106,21 @@ function animate(time = 0) {
     const speed = 4.4 * Math.min(1, moveLength);
     const nextX = player.position.x + (moveX / magnitude) * speed * delta;
     const nextZ = player.position.z + (moveZ / magnitude) * speed * delta;
-    // Keep the mobile character grounded while preventing direct wall-climbing
-    // on near-vertical terrain. Small steps remain smooth and walkable.
-    const currentGround = voxelTerrainHeight(player.position.x, player.position.z);
-    const nextGround = voxelTerrainHeight(nextX, nextZ);
-    const rise = nextGround - currentGround;
-    const slope = voxelTerrainSlope(nextX, nextZ);
-    // Step tolerance scales with actual horizontal travel, so frame-rate drops
-    // cannot let the player snap up a cliff or fall straight down its face.
-    const maxStep = Math.max(0.09, speed * delta * 0.9);
-    if (slope < 1.05 && Math.abs(rise) <= maxStep) {
-      player.position.x = nextX;
-      player.position.z = nextZ;
-    }
+    // With the map removed, keep movement on a level, empty world plane.
+    player.position.x = nextX;
+    player.position.z = nextZ;
+    player.position.y = 0;
     desiredFacing = Math.atan2(moveX, moveZ);
   }
   // Smooth turns instead of snapping the whole character to a new heading.
   const turnDelta = Math.atan2(Math.sin(desiredFacing - player.rotation.y), Math.cos(desiredFacing - player.rotation.y));
   player.rotation.y += turnDelta * (1 - Math.exp(-12 * delta));
 
-  // Chunk generation must run before mapReady: the first spawn chunk is
-  // what changes mapReady to true. Keeping this outside the readiness guard
-  // prevents a startup deadlock where no chunk can ever be created.
-  if (worldRoot) updateVoxelChunks();
+  // No map chunks are generated: the world is intentionally empty.
 
   if (mapReady) {
-    const groundY = terrainHeight(player.position.x, player.position.z);
-    if (Number.isFinite(groundY)) {
-      // Tiny gait bounce and idle breathing are layered over terrain-following feet.
-      player.position.y = groundY - 0.025 + bodyBob + idleBreath;
-    }
+    // Keep the character at the origin plane in the intentionally empty world.
+    player.position.y = bodyBob + idleBreath;
     target.set(player.position.x, player.position.y + 1.35, player.position.z);
     updateCamera();
   }
