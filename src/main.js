@@ -10,7 +10,8 @@ let worldRoot = null;
 const app = document.querySelector('#app');
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9bbbd4);
-scene.fog = new THREE.Fog(0x9bbbd4, 190, 330);
+// Fade the finite streamed chunk ring into the sky instead of exposing a hard terrain edge.
+scene.fog = new THREE.Fog(0x9bbbd4, 38, 105);
 
 // Lightweight procedural sky dome with a blue zenith, bright horizon and soft sun glow.
 const skyMaterial = new THREE.ShaderMaterial({
@@ -1111,7 +1112,10 @@ function animate(time = 0) {
     const nextGround = voxelTerrainHeight(nextX, nextZ);
     const rise = nextGround - currentGround;
     const slope = voxelTerrainSlope(nextX, nextZ);
-    if (slope < 1.18 && rise < 0.72) {
+    // Step tolerance scales with actual horizontal travel, so frame-rate drops
+    // cannot let the player snap up a cliff or fall straight down its face.
+    const maxStep = Math.max(0.09, speed * delta * 0.9);
+    if (slope < 1.05 && Math.abs(rise) <= maxStep) {
       player.position.x = nextX;
       player.position.z = nextZ;
     }
