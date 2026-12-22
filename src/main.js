@@ -76,8 +76,8 @@ let player = null;
 let mapReady = false;
 function terrainHeight(x, z) {
   if (!mapReady) return null;
-  // The collision surface is the exact top face of the generated voxel column.
-  return voxelTerrainHeight(Math.floor(x) + 0.5, Math.floor(z) + 0.5) + 1;
+  // Sample the same continuous height field used by the terrain mesh.
+  return voxelTerrainHeight(x, z);
 }
 
 function seededRandom(seed) {
@@ -277,11 +277,39 @@ function createGrassTuftGeometry() {
   return geometry;
 }
 
+function terrainHash(ix, iz, salt = 0) {
+  let h = (worldSeed ^ Math.imul(ix, 374761393) ^ Math.imul(iz, 668265263)
+    ^ Math.imul(salt + 1, 1442695041)) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h = (h ^ (h >>> 16)) >>> 0;
+  return h / 4294967295 * 2 - 1;
+}
+function terrainNoise(x, z, salt = 0) {
+  const ix = Math.floor(x), iz = Math.floor(z);
+  const fx0 = x - ix, fz0 = z - iz;
+  const fx = fx0 * fx0 * (3 - 2 * fx0);
+  const fz = fz0 * fz0 * (3 - 2 * fz0);
+  const a = terrainHash(ix, iz, salt);
+  const b = terrainHash(ix + 1, iz, salt);
+  const c = terrainHash(ix, iz + 1, salt);
+  const d = terrainHash(ix + 1, iz + 1, salt);
+  const top = THREE.MathUtils.lerp(a, b, fx);
+  const bottom = THREE.MathUtils.lerp(c, d, fx);
+  return THREE.MathUtils.lerp(top, bottom, fz);
+}
 function voxelTerrainHeight(x, z) {
-  // Superflat world: every terrain column uses the same fixed block height.
-  // Keeping this deterministic height function preserves chunk streaming,
-  // collision sampling, and seeded world creation without hills or mountains.
-  return 2;
+  // Seeded, continuous terrain inspired by survival-game landscapes:
+  // broad rolling hills, warped ridgelines, and subtle ground undulation.
+  // Every chunk samples this same world-space function, so borders line up.
+  const warpX = terrainNoise(x * 0.012, z * 0.012, 11) * 18;
+  const warpZ = terrainNoise(x * 0.012 + 37.4, z * 0.012 - 19.2, 17) * 18;
+  const wx = x + warpX, wz = z + warpZ;
+  const broad = terrainNoise(wx * 0.018, wz * 0.018, 23);
+  const hills = terrainNoise(wx * 0.052, wz * 0.052, 31);
+  const detail = terrainNoise(x * 0.19, z * 0.19, 43);
+  const ridgeNoise = terrainNoise(wx * 0.011, wz * 0.011, 59);
+  const ridges = Math.pow(1 - Math.abs(ridgeNoise), 2);
+  return Math.max(0.8, 5.2 + broad * 3.15 + hills * 1.25 + ridges * 1.35 + detail * 0.16);
 }
 
 const VOXEL_CHUNK_SIZE = 16;
@@ -464,7 +492,7 @@ function addMeadowGrassToChunk(chunk) {
       const gx = point.x, gz = point.z;
       const scale = useModel ? 1.65 + random() * 0.88 : 1.0;
       const heightScale = useModel ? 0.68 + random() * 0.66 : 1.0;
-      dummy.position.set(gx, 3.006, gz);
+      dummy.position.set(gx, voxelTerrainHeight(gx, gz) + 0.012, gz);
       dummy.scale.set(scale, scale * heightScale, scale);
       dummy.rotation.set((random() - 0.5) * 0.16,
         random() * Math.PI * 2, (random() - 0.5) * 0.16);
@@ -498,14 +526,29 @@ function buildVoxelChunk(cx, cz) {
   if (voxelChunks.has(key) || !worldRoot) return;
   const size = VOXEL_CHUNK_SIZE;
   const x0 = cx * size, z0 = cz * size;
-  // The active world is superflat, so one quad is the complete chunk surface.
-  // Avoid generating 256 identical block-top quads for every 16×16 chunk.
-  const top = voxelTerrainHeight(x0 + 0.5, z0 + 0.5) + 1;
-  const pos = [x0,top,z0, x0,top,z0+size, x0+size,top,z0+size, x0+size,top,z0];
-  const col = [1,1,1, 1,1,1, 1,1,1, 1,1,1];
-  const uv = [x0/1.4,z0/1.4, x0/1.4,(z0+size)/1.4,
-    (x0+size)/1.4,(z0+size)/1.4, (x0+size)/1.4,z0/1.4];
-  const idx = [0,1,2, 0,2,3];
+  // A 1m heightfield grid creates smooth, genuinely 3D rolling terrain.
+  // World-space sampling guarantees adjacent chunk edges share exact heights.
+  const segments = VOXEL_CHUNK_SIZE;
+  const pos = [], col = [], uv = [], idx = [];
+  for (let iz = 0; iz <= segments; iz++) {
+    for (let ix = 0; ix <= segments; ix++) {
+      const x = x0 + ix, z = z0 + iz;
+      const y = voxelTerrainHeight(x, z);
+      pos.push(x, y, z);
+      col.push(1, 1, 1);
+      uv.push(x / 1.4, z / 1.4);
+    }
+  }
+  const row = segments + 1;
+  for (let iz = 0; iz < segments; iz++) {
+    for (let ix = 0; ix < segments; ix++) {
+      const a = iz * row + ix;
+      const b = a + row;
+      const c = b + 1;
+      const d = a + 1;
+      idx.push(a, b, c, a, c, d);
+    }
+  }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
@@ -584,10 +627,16 @@ function loadVoxelWorld(seed = worldSeed, worldName = activeWorldName) {
   updateVoxelGroundTextures(worldSeed);
   if(worldRoot) {
     scene.remove(worldRoot);
-    for(const chunk of voxelChunks.values()) chunk.meshes[0].geometry.dispose();
+    for(const chunk of voxelChunks.values()) {
+      for (const mesh of chunk.meshes) {
+        if (mesh.geometry && mesh.geometry !== meadowGrassGeometry && mesh.geometry !== fallbackGrassGeometry) {
+          mesh.geometry.dispose();
+        }
+      }
+    }
   }
   worldRoot=new THREE.Group();
-  worldRoot.name='Infinite seeded Minecraft-style voxel world · '+activeWorldName;
+  worldRoot.name='Infinite seeded 3D survival terrain · '+activeWorldName;
   scene.add(worldRoot);
   voxelChunks.clear();
   voxelChunkQueue.length=0;
