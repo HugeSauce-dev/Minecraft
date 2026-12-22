@@ -10,7 +10,7 @@ let worldRoot = null;
 const app = document.querySelector('#app');
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9bbbd4);
-scene.fog = new THREE.Fog(0x9bbbd4, 170, 360);
+scene.fog = new THREE.Fog(0x9bbbd4, 190, 330);
 
 // Lightweight procedural sky dome with a blue zenith, bright horizon and soft sun glow.
 const skyMaterial = new THREE.ShaderMaterial({
@@ -298,23 +298,44 @@ function terrainNoise(x, z, salt = 0) {
   return THREE.MathUtils.lerp(top, bottom, fz);
 }
 function voxelTerrainHeight(x, z) {
-  // Seeded, continuous terrain inspired by survival-game landscapes:
-  // broad rolling hills, warped ridgelines, and subtle ground undulation.
-  // Every chunk samples this same world-space function, so borders line up.
-  const warpX = terrainNoise(x * 0.012, z * 0.012, 11) * 18;
-  const warpZ = terrainNoise(x * 0.012 + 37.4, z * 0.012 - 19.2, 17) * 18;
+  // Multi-scale, seeded survival terrain. Large landforms establish mountain
+  // belts and basins; warped ridges, carved valleys and smaller hills add shape.
+  // Sampling is entirely in world space, so streamed chunk edges stay seamless.
+  const warpX = terrainNoise(x * 0.0062, z * 0.0062, 11) * 34;
+  const warpZ = terrainNoise(x * 0.0062 + 37.4, z * 0.0062 - 19.2, 17) * 34;
   const wx = x + warpX, wz = z + warpZ;
-  const broad = terrainNoise(wx * 0.018, wz * 0.018, 23);
-  const hills = terrainNoise(wx * 0.052, wz * 0.052, 31);
-  const detail = terrainNoise(x * 0.19, z * 0.19, 43);
-  const ridgeNoise = terrainNoise(wx * 0.011, wz * 0.011, 59);
-  const ridges = Math.pow(1 - Math.abs(ridgeNoise), 2);
-  return Math.max(0.8, 5.2 + broad * 3.15 + hills * 1.25 + ridges * 1.35 + detail * 0.16);
+  const continent = terrainNoise(wx * 0.0042, wz * 0.0042, 23);
+  const foothills = terrainNoise(wx * 0.013, wz * 0.013, 29);
+  const hills = terrainNoise(wx * 0.038, wz * 0.038, 31);
+  const ridgeField = terrainNoise(wx * 0.0085, wz * 0.0085, 59);
+  const ridgeDetail = terrainNoise(wx * 0.021, wz * 0.021, 61);
+  const valleyField = terrainNoise(wx * 0.0105 + 81, wz * 0.0105 - 47, 67);
+  const detail = terrainNoise(x * 0.12, z * 0.12, 43);
+  const mountainMask = THREE.MathUtils.smoothstep(continent + foothills * 0.28, 0.02, 0.62);
+  const ridges = Math.pow(1 - Math.abs(ridgeField), 2) * 0.72
+    + Math.pow(1 - Math.abs(ridgeDetail), 3) * 0.28;
+  const valleyCut = Math.pow(Math.max(0, 0.30 - Math.abs(valleyField)), 2) * 92;
+  const broadLand = continent * 9.5 + foothills * 4.8;
+  const mountainRelief = mountainMask * (ridges * 23 + hills * 5.5);
+  const rollingRelief = hills * 2.8 + detail * 0.34;
+  return Math.max(1.2, 17 + broadLand + mountainRelief + rollingRelief - valleyCut);
+}
+function voxelTerrainSlope(x, z) {
+  const step = 0.75;
+  const dx = (voxelTerrainHeight(x + step, z) - voxelTerrainHeight(x - step, z)) / (2 * step);
+  const dz = (voxelTerrainHeight(x, z + step) - voxelTerrainHeight(x, z - step)) / (2 * step);
+  return Math.hypot(dx, dz);
+}
+function voxelTerrainNormal(x, z) {
+  const step = 0.5;
+  const dx = voxelTerrainHeight(x + step, z) - voxelTerrainHeight(x - step, z);
+  const dz = voxelTerrainHeight(x, z + step) - voxelTerrainHeight(x, z - step);
+  return new THREE.Vector3(-dx, step * 2, -dz).normalize();
 }
 
 const VOXEL_CHUNK_SIZE = 16;
-const VOXEL_RENDER_RADIUS = 2;
-const VOXEL_KEEP_RADIUS = 3;
+const VOXEL_RENDER_RADIUS = 3;
+const VOXEL_KEEP_RADIUS = 4;
 const voxelChunks = new Map();
 const voxelChunkQueue = [];
 let lastChunkCenterKey = '';
@@ -490,12 +511,18 @@ function addMeadowGrassToChunk(chunk) {
   let placed = 0;
   for (const point of accepted) {
       const gx = point.x, gz = point.z;
+      const slope = voxelTerrainSlope(gx, gz);
+      // Meadow grass naturally thins out on steep rock faces and escarpments.
+      if (slope > 0.92) continue;
       const scale = useModel ? 1.65 + random() * 0.88 : 1.0;
       const heightScale = useModel ? 0.68 + random() * 0.66 : 1.0;
       dummy.position.set(gx, voxelTerrainHeight(gx, gz) + 0.012, gz);
       dummy.scale.set(scale, scale * heightScale, scale);
-      dummy.rotation.set((random() - 0.5) * 0.16,
-        random() * Math.PI * 2, (random() - 0.5) * 0.16);
+      const normal = voxelTerrainNormal(gx, gz);
+      const align = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal);
+      const yaw = new THREE.Quaternion().setFromAxisAngle(normal, random() * Math.PI * 2);
+      dummy.quaternion.copy(yaw).multiply(align);
+      dummy.rotateX((random() - 0.5) * 0.10);
       dummy.updateMatrix();
       grass.setMatrixAt(placed, dummy.matrix);
       if (useModel) {
@@ -526,17 +553,25 @@ function buildVoxelChunk(cx, cz) {
   if (voxelChunks.has(key) || !worldRoot) return;
   const size = VOXEL_CHUNK_SIZE;
   const x0 = cx * size, z0 = cz * size;
-  // A 1m heightfield grid creates smooth, genuinely 3D rolling terrain.
-  // World-space sampling guarantees adjacent chunk edges share exact heights.
+  // 1m shared heightfield vertices keep streamed chunks seam-free. Vertex
+  // colors blend meadow, exposed soil and stone from local slope/elevation.
   const segments = VOXEL_CHUNK_SIZE;
   const pos = [], col = [], uv = [], idx = [];
+  const grassTint = new THREE.Color(0xffffff);
+  const soilTint = new THREE.Color(0x9b805d);
+  const rockTint = new THREE.Color(0x77766f);
   for (let iz = 0; iz <= segments; iz++) {
     for (let ix = 0; ix <= segments; ix++) {
       const x = x0 + ix, z = z0 + iz;
       const y = voxelTerrainHeight(x, z);
+      const slope = voxelTerrainSlope(x, z);
+      const rockBlend = THREE.MathUtils.smoothstep(slope, 0.48, 1.18)
+        * 0.82 + THREE.MathUtils.smoothstep(y, 34, 55) * 0.38;
+      const soilBlend = (1 - rockBlend) * THREE.MathUtils.smoothstep(slope, 0.18, 0.62) * 0.62;
+      const vertexColor = grassTint.clone().lerp(soilTint, soilBlend).lerp(rockTint, Math.min(0.94, rockBlend));
       pos.push(x, y, z);
-      col.push(1, 1, 1);
-      uv.push(x / 1.4, z / 1.4);
+      col.push(vertexColor.r, vertexColor.g, vertexColor.b);
+      uv.push(x / 3.2, z / 3.2);
     }
   }
   const row = segments + 1;
@@ -1070,8 +1105,16 @@ function animate(time = 0) {
     const speed = 4.4 * Math.min(1, moveLength);
     const nextX = player.position.x + (moveX / magnitude) * speed * delta;
     const nextZ = player.position.z + (moveZ / magnitude) * speed * delta;
-    player.position.x = nextX;
-    player.position.z = nextZ;
+    // Keep the mobile character grounded while preventing direct wall-climbing
+    // on near-vertical terrain. Small steps remain smooth and walkable.
+    const currentGround = voxelTerrainHeight(player.position.x, player.position.z);
+    const nextGround = voxelTerrainHeight(nextX, nextZ);
+    const rise = nextGround - currentGround;
+    const slope = voxelTerrainSlope(nextX, nextZ);
+    if (slope < 1.18 && rise < 0.72) {
+      player.position.x = nextX;
+      player.position.z = nextZ;
+    }
     desiredFacing = Math.atan2(moveX, moveZ);
   }
   // Smooth turns instead of snapping the whole character to a new heading.
