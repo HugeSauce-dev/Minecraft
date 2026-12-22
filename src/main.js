@@ -551,6 +551,70 @@ function voxelChunkRandom(cx, cz) {
   return seededRandom(mixed);
 }
 
+const treeTrunkGeometry = new THREE.CylinderGeometry(0.16,0.27,1,7);
+const treeCanopyGeometry = new THREE.IcosahedronGeometry(1,1);
+const shrubGeometry = new THREE.IcosahedronGeometry(1,1);
+const rockGeometry = new THREE.DodecahedronGeometry(1,0);
+const trunkMaterial = new THREE.MeshStandardMaterial({color:0x59432d,roughness:1});
+const canopyMaterial = new THREE.MeshStandardMaterial({color:0x587342,roughness:1,flatShading:true});
+const shrubMaterial = new THREE.MeshStandardMaterial({color:0x526d3c,roughness:1,flatShading:true});
+const rockMaterial = new THREE.MeshStandardMaterial({color:0x77766d,roughness:1,flatShading:true});
+const flowerMaterial = new THREE.MeshStandardMaterial({color:0xd6c58a,roughness:1});
+function trailCenterZ(x) {
+  return Math.sin(x*0.035+(worldSeed%997)*0.013)*7+Math.sin(x*0.009+1.7)*12;
+}
+function addNatureToChunk(chunk) {
+  if(!worldRoot||chunk.natureAdded)return;
+  chunk.natureAdded=true;
+  const random=voxelChunkRandom(chunk.cx+271,chunk.cz-811);
+  const trunk=new THREE.InstancedMesh(treeTrunkGeometry,trunkMaterial,6);
+  const canopy=new THREE.InstancedMesh(treeCanopyGeometry,canopyMaterial,18);
+  const shrub=new THREE.InstancedMesh(shrubGeometry,shrubMaterial,14);
+  const rock=new THREE.InstancedMesh(rockGeometry,rockMaterial,9);
+  const fern=new THREE.InstancedMesh(fallbackGrassGeometry,fallbackGrassMaterial,18);
+  const flower=new THREE.InstancedMesh(new THREE.SphereGeometry(0.055,5,4),flowerMaterial,12);
+  const dummy=new THREE.Object3D(),x0=chunk.cx*VOXEL_CHUNK_SIZE,z0=chunk.cz*VOXEL_CHUNK_SIZE;
+  let ti=0,ci=0,si=0,ri=0,fi=0,wi=0;
+  for(let i=0;i<30&&ti<6;i++){
+    const x=x0+1+random()*14,z=z0+1+random()*14;
+    if(Math.abs(z-trailCenterZ(x))<3.1||voxelTerrainSlope(x,z)>0.68)continue;
+    const y=voxelTerrainHeight(x,z),h=5.4+random()*3.2;
+    dummy.position.set(x,y+h*0.5,z);dummy.scale.set(0.8+random()*0.45,h,0.8+random()*0.45);
+    dummy.rotation.set(0,random()*Math.PI*2,0);dummy.updateMatrix();trunk.setMatrixAt(ti++,dummy.matrix);
+    for(let layer=0;layer<3;layer++){
+      const crown=2.0-layer*0.2+random()*0.35;
+      dummy.position.set(x+(random()-0.5)*1.2,y+h*0.68+layer*0.75,z+(random()-0.5)*1.2);
+      dummy.scale.set(crown*1.08,crown*0.88,crown);dummy.rotation.set(random()*0.3,random()*Math.PI*2,random()*0.3);
+      dummy.updateMatrix();canopy.setMatrixAt(ci++,dummy.matrix);
+    }
+  }
+  trunk.count=ti;canopy.count=ci;
+  for(let i=0;i<42&&si<14;i++){
+    const x=x0+random()*16,z=z0+random()*16;if(Math.abs(z-trailCenterZ(x))<2.1)continue;
+    const size=0.45+random()*0.65;dummy.position.set(x,voxelTerrainHeight(x,z)+size*0.52,z);
+    dummy.scale.set(size*1.2,size*0.72,size);dummy.rotation.y=random()*Math.PI*2;dummy.updateMatrix();shrub.setMatrixAt(si++,dummy.matrix);
+  }
+  for(let i=0;i<27&&ri<9;i++){
+    const x=x0+random()*16,z=z0+random()*16;if(Math.abs(z-trailCenterZ(x))<2)continue;
+    const size=0.22+random()*0.65;dummy.position.set(x,voxelTerrainHeight(x,z)+size*0.48,z);
+    dummy.scale.set(size*1.35,size*0.72,size);dummy.rotation.set(random()*0.5,random()*Math.PI,random()*0.4);
+    dummy.updateMatrix();rock.setMatrixAt(ri++,dummy.matrix);
+  }
+  for(let i=0;i<54&&fi<18;i++){
+    const x=x0+random()*16,z=z0+random()*16;if(Math.abs(z-trailCenterZ(x))<2)continue;
+    const size=0.8+random()*1.5;dummy.position.set(x,voxelTerrainHeight(x,z)+0.02,z);
+    dummy.scale.set(size,size*2.5,size);dummy.rotation.y=random()*Math.PI*2;dummy.updateMatrix();fern.setMatrixAt(fi++,dummy.matrix);
+  }
+  for(let i=0;i<36&&wi<12;i++){
+    const x=x0+random()*16,z=z0+random()*16;if(Math.abs(z-trailCenterZ(x))<2.3)continue;
+    dummy.position.set(x,voxelTerrainHeight(x,z)+0.16,z);dummy.scale.setScalar(0.65+random()*0.55);
+    dummy.updateMatrix();flower.setMatrixAt(wi++,dummy.matrix);
+  }
+  for(const mesh of [trunk,canopy,shrub,rock,fern,flower]){
+    mesh.frustumCulled=true;mesh.castShadow=false;mesh.receiveShadow=false;mesh.instanceMatrix.needsUpdate=true;
+    chunk.meshes.push(mesh);worldRoot.add(mesh);
+  }
+}
 function buildVoxelChunk(cx, cz) {
   const key = voxelChunkKey(cx, cz);
   if (voxelChunks.has(key) || !worldRoot) return;
@@ -571,7 +635,10 @@ function buildVoxelChunk(cx, cz) {
       const rockBlend = THREE.MathUtils.smoothstep(slope, 0.48, 1.18)
         * 0.82 + THREE.MathUtils.smoothstep(y, 34, 55) * 0.38;
       const soilBlend = (1 - rockBlend) * THREE.MathUtils.smoothstep(slope, 0.18, 0.62) * 0.62;
-      const vertexColor = grassTint.clone().lerp(soilTint, soilBlend).lerp(rockTint, Math.min(0.94, rockBlend));
+      const pathDistance = Math.abs(z - trailCenterZ(x));
+      const pathBlend = 1 - THREE.MathUtils.smoothstep(pathDistance, 1.15, 2.7);
+      const vertexColor = grassTint.clone().lerp(soilTint, Math.max(soilBlend, pathBlend * 0.78))
+        .lerp(rockTint, Math.min(0.94, rockBlend));
       pos.push(x, y, z);
       col.push(vertexColor.r, vertexColor.g, vertexColor.b);
       uv.push(x / 3.2, z / 3.2);
@@ -600,6 +667,7 @@ function buildVoxelChunk(cx, cz) {
   const chunk = {cx, cz, meshes:[mesh], grass:null};
   voxelChunks.set(key, chunk);
   addMeadowGrassToChunk(chunk);
+  addNatureToChunk(chunk);
 }
 
 function updateVoxelChunks() {
@@ -661,29 +729,28 @@ function loadVoxelWorld(seed = worldSeed, worldName = activeWorldName) {
   const status=document.querySelector('.map-status');
   worldSeed=Number.isFinite(seed)?(seed>>>0):20261220;
   activeWorldName=(worldName||'New World').trim().slice(0,28)||'New World';
-  // Map removal mode: clear every streamed terrain/grass chunk and do not
-  // create a replacement world surface or start chunk generation.
   if(worldRoot) {
     scene.remove(worldRoot);
     for(const chunk of voxelChunks.values()) {
       for(const mesh of chunk.meshes) {
-        if(mesh.geometry && mesh.geometry !== meadowGrassGeometry && mesh.geometry !== fallbackGrassGeometry) {
-          mesh.geometry.dispose();
-        }
+        if(mesh.geometry && mesh.geometry !== meadowGrassGeometry && mesh.geometry !== fallbackGrassGeometry) mesh.geometry.dispose();
       }
     }
   }
-  worldRoot=null;
+  updateVoxelGroundTextures(worldSeed);
+  worldRoot = new THREE.Group();
+  worldRoot.name = 'Seeded natural survival world';
+  scene.add(worldRoot);
   voxelChunks.clear();
   voxelChunkQueue.length=0;
   lastChunkCenterKey='';
-  mapReady=true;
-  player.visible=!firstPerson;
-  player.position.set(0.5,0,0.5);
+  mapReady=false;
+  player.position.set(0.5,voxelTerrainHeight(0.5,0.5),0.5);
+  player.visible=false;
   target.set(player.position.x,player.position.y+1.35,player.position.z);
   const title=document.querySelector('.world-title');
   if(title) title.textContent=activeWorldName;
-  if(status) status.textContent='Empty world · map removed';
+  if(status) status.textContent='Generating spawn chunks · natural survival biome';
 }
 
 // Detailed, mobile-optimized human character with layered outdoor clothing and equipment.
@@ -1106,21 +1173,22 @@ function animate(time = 0) {
     const speed = 4.4 * Math.min(1, moveLength);
     const nextX = player.position.x + (moveX / magnitude) * speed * delta;
     const nextZ = player.position.z + (moveZ / magnitude) * speed * delta;
-    // With the map removed, keep movement on a level, empty world plane.
-    player.position.x = nextX;
-    player.position.z = nextZ;
-    player.position.y = 0;
+    const currentGround=voxelTerrainHeight(player.position.x,player.position.z);
+    const nextGround=voxelTerrainHeight(nextX,nextZ);
+    if(Math.abs(nextGround-currentGround)<0.72) {
+      player.position.x=nextX;
+      player.position.z=nextZ;
+      player.position.y=nextGround;
+    }
     desiredFacing = Math.atan2(moveX, moveZ);
   }
   // Smooth turns instead of snapping the whole character to a new heading.
   const turnDelta = Math.atan2(Math.sin(desiredFacing - player.rotation.y), Math.cos(desiredFacing - player.rotation.y));
   player.rotation.y += turnDelta * (1 - Math.exp(-12 * delta));
 
-  // No map chunks are generated: the world is intentionally empty.
-
+  updateVoxelChunks();
   if (mapReady) {
-    // Keep the character at the origin plane in the intentionally empty world.
-    player.position.y = bodyBob + idleBreath;
+    player.position.y = voxelTerrainHeight(player.position.x,player.position.z) + bodyBob + idleBreath;
     target.set(player.position.x, player.position.y + 1.35, player.position.z);
     updateCamera();
   }
