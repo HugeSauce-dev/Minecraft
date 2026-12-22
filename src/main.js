@@ -679,39 +679,8 @@ function refreshNatureAssetInstances() {
   }
 }
 
-function addTreeModelsToChunk(chunk) {
-  const placements = chunk.treePlacements || [];
-  if (realisticTreeModels.length) {
-    const groups = realisticTreeModels.map(() => []);
-    for (const placement of placements) {
-      const modelIndex = Math.min(realisticTreeModels.length - 1, Math.floor(placement.variant * realisticTreeModels.length));
-      groups[modelIndex].push(placement);
-    }
-    for (let i = 0; i < groups.length; i++) {
-      if (!groups[i].length) continue;
-      const model = realisticTreeModels[i];
-      const mesh = new THREE.InstancedMesh(model.geometry, model.material, groups[i].length);
-      const dummy = new THREE.Object3D();
-      groups[i].forEach((p, index) => {
-        dummy.position.set(p.x, p.y, p.z);
-        dummy.rotation.set(0, p.yaw, 0);
-        dummy.scale.setScalar(p.scale);
-        dummy.updateMatrix();
-        mesh.setMatrixAt(index, dummy.matrix);
-      });
-      mesh.count = groups[i].length;
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.frustumCulled = true;
-      mesh.castShadow = false;
-      mesh.receiveShadow = true;
-      mesh.name = i === 0 ? 'Realistic broadleaf tree instances' : 'Realistic pine tree instances';
-      chunk.treeMeshes.push(mesh);
-      chunk.meshes.push(mesh);
-      worldRoot.add(mesh);
-    }
-    return;
-  }
-  // Fast placeholder silhouettes remain until the CC0 GLBs finish loading.
+function addFallbackTreeMeshes(chunk, placements) {
+  if (!placements.length) return;
   const trunk = new THREE.InstancedMesh(treeTrunkGeometry, trunkMaterial, placements.length);
   const canopy = new THREE.InstancedMesh(treeCanopyGeometry, canopyMaterial, placements.length * 3);
   const dummy = new THREE.Object3D();
@@ -733,11 +702,39 @@ function addTreeModelsToChunk(chunk) {
   });
   trunk.instanceMatrix.needsUpdate = true;
   canopy.instanceMatrix.needsUpdate = true;
-  trunk.name = 'Temporary tree trunk instances';
-  canopy.name = 'Temporary tree canopy instances';
+  trunk.name = 'Low-detail distant tree instances';
+  canopy.name = 'Low-detail distant canopy instances';
   chunk.treeMeshes.push(trunk, canopy);
   chunk.meshes.push(trunk, canopy);
   worldRoot.add(trunk, canopy);
+}
+
+function addTreeModelsToChunk(chunk) {
+  const placements = chunk.treePlacements || [];
+  const available = realisticTreeModels.map((model, index) => ({model,index})).filter(entry => entry.model);
+  if (available.length && placements.length) {
+    const p = placements[0];
+    const choice = available[Math.min(available.length - 1, Math.floor(p.variant * available.length))];
+    const mesh = new THREE.InstancedMesh(choice.model.geometry, choice.model.material, 1);
+    const dummy = new THREE.Object3D();
+    dummy.position.set(p.x, p.y, p.z);
+    dummy.rotation.set(0, p.yaw, 0);
+    dummy.scale.setScalar(p.scale);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(0, dummy.matrix);
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.frustumCulled = true;
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    mesh.name = choice.index === 0 ? 'Realistic broadleaf tree' : 'Realistic pine tree';
+    chunk.treeMeshes.push(mesh);
+    chunk.meshes.push(mesh);
+    worldRoot.add(mesh);
+    // Keep a few inexpensive silhouettes to maintain natural forest density.
+    addFallbackTreeMeshes(chunk, placements.slice(1));
+    return;
+  }
+  addFallbackTreeMeshes(chunk, placements);
 }
 
 function addRockModelsToChunk(chunk) {
@@ -811,6 +808,9 @@ function addNatureToChunk(chunk) {
   chunk.natureAdded=true;
   const random=voxelChunkRandom(chunk.cx+271,chunk.cz-811);
   const dummy=new THREE.Object3D(),x0=chunk.cx*VOXEL_CHUNK_SIZE,z0=chunk.cz*VOXEL_CHUNK_SIZE;
+  const shrub=new THREE.InstancedMesh(shrubGeometry,shrubMaterial,14);
+  const fern=new THREE.InstancedMesh(fallbackGrassGeometry,fallbackGrassMaterial,18);
+  const flower=new THREE.InstancedMesh(new THREE.SphereGeometry(0.055,5,4),flowerMaterial,12);
   const treePlacements=[];
   const rockPlacements=[];
   let si=0,fi=0,wi=0;
@@ -832,7 +832,7 @@ function addNatureToChunk(chunk) {
   for(let i=0;i<27&&rockPlacements.length<3;i++){
     const x=x0+random()*16,z=z0+random()*16;if(Math.abs(z-trailCenterZ(x))<2)continue;
     const size=0.22+random()*0.65;
-    rockPlacements.push({x,y:voxelTerrainHeight(x,z)+size*0.42,z,scale:1.0+random()*0.65,
+    rockPlacements.push({x,y:voxelTerrainHeight(x,z),z,scale:0.45+random()*0.65,
       rx:random()*0.5,yaw:random()*Math.PI*2,rz:random()*0.4});
   }
   for(let i=0;i<54&&fi<18;i++){
