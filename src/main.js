@@ -848,30 +848,56 @@ function addFallbackTreeMeshes(chunk, placements) {
 
 function addTreeModelsToChunk(chunk) {
   const placements = chunk.treePlacements || [];
-  const available = realisticTreeModels.map((model, index) => ({model,index})).filter(entry => entry.model);
-  if (available.length && placements.length) {
-    const p = placements[0];
-    const choice = available[Math.min(available.length - 1, Math.floor(p.variant * available.length))];
-    const mesh = new THREE.InstancedMesh(choice.model.geometry, choice.model.material, 1);
-    const dummy = new THREE.Object3D();
-    dummy.position.set(p.x, p.y, p.z);
-    dummy.rotation.set(0, p.yaw, 0);
-    dummy.scale.setScalar(p.scale);
-    dummy.updateMatrix();
-    mesh.setMatrixAt(0, dummy.matrix);
+  const available = realisticTreeModels.map((model, index) => ({ model, index }))
+    .filter(entry => entry.model && entry.model.geometry && entry.model.material);
+  if (!placements.length) return;
+  if (!available.length) {
+    addFallbackTreeMeshes(chunk, placements);
+    return;
+  }
+
+  // Render every tree placement with a real imported GLB. Group instances by
+  // species so each species costs one draw call per streamed chunk, rather
+  // than creating one mesh per tree or silently replacing most trees with
+  // primitive cone silhouettes.
+  const buckets = available.map(entry => ({ ...entry, placements: [] }));
+  for (const p of placements) {
+    const speciesIndex = Math.min(available.length - 1,
+      Math.floor(THREE.MathUtils.clamp(p.variant || 0, 0, 0.999999) * available.length));
+    buckets[speciesIndex].placements.push(p);
+  }
+
+  const dummy = new THREE.Object3D();
+  for (const bucket of buckets) {
+    if (!bucket.placements.length) continue;
+    const mesh = new THREE.InstancedMesh(
+      bucket.model.geometry, bucket.model.material, bucket.placements.length
+    );
+    bucket.placements.forEach((p, index) => {
+      // Small independent height/width variation makes repeated source models
+      // read as a natural stand instead of a row of identical copies.
+      const shape = 0.88 + terrainNoise(p.x * 0.37, p.z * 0.37, 307) * 0.13;
+      dummy.position.set(p.x, p.y, p.z);
+      dummy.rotation.set(0, p.yaw, 0);
+      dummy.scale.set(p.scale * shape, p.scale * (0.91 + shape * 0.09), p.scale * shape);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(index, dummy.matrix);
+      if (mesh.setColorAt) {
+        const variation = 0.94 + terrainNoise(p.x * 0.61, p.z * 0.61, 313) * 0.10;
+        mesh.setColorAt(index, new THREE.Color(variation, variation * 1.015, variation * 0.97));
+      }
+    });
     mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.frustumCulled = true;
     mesh.castShadow = false;
     mesh.receiveShadow = true;
-    mesh.name = choice.index === 0 ? 'Realistic broadleaf tree' : 'Realistic pine tree';
+    mesh.name = bucket.index === 0 ? 'Instanced realistic broadleaf GLB trees'
+      : 'Instanced realistic pine GLB trees';
     chunk.treeMeshes.push(mesh);
     chunk.meshes.push(mesh);
     worldRoot.add(mesh);
-    // Keep a few inexpensive silhouettes to maintain natural forest density.
-    addFallbackTreeMeshes(chunk, placements.slice(1));
-    return;
   }
-  addFallbackTreeMeshes(chunk, placements);
 }
 
 function addRockModelsToChunk(chunk) {
@@ -1026,10 +1052,13 @@ function addNatureToChunk(chunk) {
   const shrubPlacements=[];
   const fernPlacements=[];
   const groundcoverPlacements=[];
-  for(let i=0;i<36&&treePlacements.length<4;i++){
-    const x=x0+1+random()*14,z=z0+1+random()*14;
+  // A fuller but still mobile-friendly woodland: 6–8 trees per 16m chunk,
+  // with slope filtering, natural spacing, varied scale and mixed species.
+  for(let i=0;i<76&&treePlacements.length<7;i++){
+    const x=x0+0.8+random()*14.4,z=z0+0.8+random()*14.4;
     if(voxelTerrainSlope(x,z)>0.68)continue;
-    treePlacements.push({x,y:voxelTerrainHeight(x,z),z,scale:0.86+random()*0.34,yaw:random()*Math.PI*2,variant:random()});
+    if(treePlacements.some(p => Math.hypot(p.x-x,p.z-z)<2.25))continue;
+    treePlacements.push({x,y:voxelTerrainHeight(x,z),z,scale:0.78+random()*0.48,yaw:random()*Math.PI*2,variant:random()});
   }
   for(let i=0;i<42&&shrubPlacements.length<3;i++){
     const x=x0+random()*16,z=z0+random()*16;
