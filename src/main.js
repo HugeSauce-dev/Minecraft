@@ -887,6 +887,7 @@ function loadNatureModels() {
   }, undefined, (error) => console.warn('Realistic rock model failed to load; keeping fallback.', error));
 }
 // Asset loading is intentionally asynchronous; streamed chunks use compact LOD until each GLB is ready.
+// LOD1 plant meshes are used for shrubs, ferns, and meadow flowers to bound phone GPU cost.
 loadNatureModels();
 
 
