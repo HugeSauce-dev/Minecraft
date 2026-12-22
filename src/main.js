@@ -399,7 +399,7 @@ function applyPhotoGroundMap(channel, colorSpace) {
       voxelGroundTextures.colorTexture = texture;
     } else if (channel === 'normal') {
       voxelGroundTextures.normalTexture = texture;
-    } else {
+    } else if (channel === 'roughness') {
       voxelGroundTextures.roughnessTexture = texture;
     }
     // A gentler normal strength keeps the meadow micro-detail from looking
