@@ -299,27 +299,26 @@ function terrainNoise(x, z, salt = 0) {
   return THREE.MathUtils.lerp(top, bottom, fz);
 }
 function voxelTerrainHeight(x, z) {
-  // Multi-scale, seeded survival terrain. Large landforms establish mountain
-  // belts and basins; warped ridges, carved valleys and smaller hills add shape.
-  // Sampling is entirely in world space, so streamed chunk edges stay seamless.
-  const warpX = terrainNoise(x * 0.0062, z * 0.0062, 11) * 34;
-  const warpZ = terrainNoise(x * 0.0062 + 37.4, z * 0.0062 - 19.2, 17) * 34;
+  // Gently rolling survival terrain with occasional low ridges and broad
+  // shallow valleys. Keep all sampling in world space for seamless chunks.
+  const warpX = terrainNoise(x * 0.0048, z * 0.0048, 11) * 14;
+  const warpZ = terrainNoise(x * 0.0048 + 37.4, z * 0.0048 - 19.2, 17) * 14;
   const wx = x + warpX, wz = z + warpZ;
-  const continent = terrainNoise(wx * 0.0042, wz * 0.0042, 23);
-  const foothills = terrainNoise(wx * 0.013, wz * 0.013, 29);
-  const hills = terrainNoise(wx * 0.038, wz * 0.038, 31);
-  const ridgeField = terrainNoise(wx * 0.0085, wz * 0.0085, 59);
-  const ridgeDetail = terrainNoise(wx * 0.021, wz * 0.021, 61);
-  const valleyField = terrainNoise(wx * 0.0105 + 81, wz * 0.0105 - 47, 67);
-  const detail = terrainNoise(x * 0.12, z * 0.12, 43);
-  const mountainMask = THREE.MathUtils.smoothstep(continent + foothills * 0.28, 0.02, 0.62);
+  const continent = terrainNoise(wx * 0.0032, wz * 0.0032, 23);
+  const foothills = terrainNoise(wx * 0.009, wz * 0.009, 29);
+  const hills = terrainNoise(wx * 0.024, wz * 0.024, 31);
+  const ridgeField = terrainNoise(wx * 0.0065, wz * 0.0065, 59);
+  const ridgeDetail = terrainNoise(wx * 0.015, wz * 0.015, 61);
+  const valleyField = terrainNoise(wx * 0.008, wz * 0.008, 67);
+  const detail = terrainNoise(x * 0.09, z * 0.09, 43);
+  const mountainMask = THREE.MathUtils.smoothstep(continent + foothills * 0.2, 0.12, 0.72);
   const ridges = Math.pow(1 - Math.abs(ridgeField), 2) * 0.72
     + Math.pow(1 - Math.abs(ridgeDetail), 3) * 0.28;
-  const valleyCut = Math.pow(Math.max(0, 0.30 - Math.abs(valleyField)), 2) * 92;
-  const broadLand = continent * 9.5 + foothills * 4.8;
-  const mountainRelief = mountainMask * (ridges * 23 + hills * 5.5);
-  const rollingRelief = hills * 2.8 + detail * 0.34;
-  return Math.max(1.2, 17 + broadLand + mountainRelief + rollingRelief - valleyCut);
+  const valleyCut = Math.pow(Math.max(0, 0.22 - Math.abs(valleyField)), 2) * 18;
+  const broadLand = continent * 3.2 + foothills * 2.1;
+  const mountainRelief = mountainMask * (ridges * 7 + hills * 1.8);
+  const rollingRelief = hills * 1.5 + detail * 0.16;
+  return Math.max(8, 17 + broadLand + mountainRelief + rollingRelief - valleyCut);
 }
 function voxelTerrainSlope(x, z) {
   const step = 0.75;
