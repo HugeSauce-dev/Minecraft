@@ -623,11 +623,17 @@ function trailCenterZ(x) {
 const NATURE_MODEL_URLS = {
   broadleaf: 'https://cdn.mint.gg/owned-artifacts/b2ddb3131500cb1d50e25af4765c1044f1cbfa311e995df26b5e2529f703a194',
   pine: 'https://cdn.mint.gg/owned-artifacts/5f06200f17281ac0475fd60fbad5f6baab6b8351a1c314726103f5cf27a1a034',
-  rock: 'https://mint.gg/examples/library-imports/weathered-boulder.glb'
+  rock: 'https://mint.gg/examples/library-imports/weathered-boulder.glb',
+  shrub: 'https://tevy.dev/models/bilberry-bush/v1/lod1.glb',
+  fern: 'https://tevy.dev/models/bracken-fern/v1/lod1.glb',
+  groundcover: 'https://tevy.dev/models/wildflower-patch/v1/lod1.glb'
 };
 const natureModelLoader = new GLTFLoader();
 const realisticTreeModels = [];
 let realisticRockModel = null;
+let realisticShrubModel = null;
+let realisticFernModel = null;
+let realisticGroundcoverModel = null;
 
 function prepareNatureModel(gltf, targetHeight, doubleSided = false) {
   gltf.scene.updateMatrixWorld(true);
@@ -666,16 +672,18 @@ function prepareNatureModel(gltf, targetHeight, doubleSided = false) {
 
 function refreshNatureAssetInstances() {
   for (const chunk of voxelChunks.values()) {
-    for (const mesh of [...(chunk.treeMeshes || []), ...(chunk.rockMeshes || [])]) {
+    for (const mesh of [...(chunk.treeMeshes || []), ...(chunk.rockMeshes || []), ...(chunk.undergrowthMeshes || [])]) {
       worldRoot.remove(mesh);
     }
     chunk.meshes = chunk.meshes.filter(mesh =>
-      !(chunk.treeMeshes || []).includes(mesh) && !(chunk.rockMeshes || []).includes(mesh)
+      !(chunk.treeMeshes || []).includes(mesh) && !(chunk.rockMeshes || []).includes(mesh) && !(chunk.undergrowthMeshes || []).includes(mesh)
     );
     chunk.treeMeshes = [];
     chunk.rockMeshes = [];
+    chunk.undergrowthMeshes = [];
     addTreeModelsToChunk(chunk);
     addRockModelsToChunk(chunk);
+    addUndergrowthModelsToChunk(chunk);
   }
 }
 
@@ -774,6 +782,66 @@ function addRockModelsToChunk(chunk) {
   worldRoot.add(rock);
 }
 
+function addUndergrowthModelsToChunk(chunk) {
+  const dummy = new THREE.Object3D();
+  const addInstances = (model, placements, name, target) => {
+    if (!model || !placements.length) return false;
+    const mesh = new THREE.InstancedMesh(model.geometry, model.material, placements.length);
+    placements.forEach((p, index) => {
+      dummy.position.set(p.x, p.y, p.z);
+      dummy.rotation.set(0, p.yaw, 0);
+      dummy.scale.setScalar(p.scale);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(index, dummy.matrix);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.frustumCulled = true;
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    mesh.name = name;
+    target.push(mesh);
+    chunk.meshes.push(mesh);
+    worldRoot.add(mesh);
+    return true;
+  };
+  if (!addInstances(realisticShrubModel, chunk.shrubPlacements || [], 'Realistic bilberry shrub instances', chunk.undergrowthMeshes)) {
+    const shrub = new THREE.InstancedMesh(shrubGeometry, shrubMaterial, (chunk.shrubPlacements || []).length);
+    (chunk.shrubPlacements || []).forEach((p, i) => {
+      dummy.position.set(p.x, p.y + 0.32, p.z);
+      dummy.scale.set(p.scale, p.scale * 0.75, p.scale);
+      dummy.rotation.y = p.yaw;
+      dummy.updateMatrix();
+      shrub.setMatrixAt(i, dummy.matrix);
+    });
+    shrub.instanceMatrix.needsUpdate = true;
+    chunk.undergrowthMeshes.push(shrub); chunk.meshes.push(shrub); worldRoot.add(shrub);
+  }
+  if (!addInstances(realisticFernModel, chunk.fernPlacements || [], 'Realistic bracken fern instances', chunk.undergrowthMeshes)) {
+    const fern = new THREE.InstancedMesh(fallbackGrassGeometry, fallbackGrassMaterial, (chunk.fernPlacements || []).length);
+    (chunk.fernPlacements || []).forEach((p, i) => {
+      dummy.position.set(p.x, p.y, p.z);
+      dummy.scale.set(p.scale, p.scale * 2.5, p.scale);
+      dummy.rotation.y = p.yaw;
+      dummy.updateMatrix();
+      fern.setMatrixAt(i, dummy.matrix);
+    });
+    fern.instanceMatrix.needsUpdate = true;
+    chunk.undergrowthMeshes.push(fern); chunk.meshes.push(fern); worldRoot.add(fern);
+  }
+  if (!addInstances(realisticGroundcoverModel, chunk.groundcoverPlacements || [], 'Realistic wildflower groundcover instances', chunk.undergrowthMeshes)) {
+    const flower = new THREE.InstancedMesh(new THREE.SphereGeometry(0.055,5,4), flowerMaterial, (chunk.groundcoverPlacements || []).length);
+    (chunk.groundcoverPlacements || []).forEach((p, i) => {
+      dummy.position.set(p.x, p.y + 0.12, p.z);
+      dummy.scale.setScalar(p.scale);
+      dummy.rotation.y = p.yaw;
+      dummy.updateMatrix();
+      flower.setMatrixAt(i, dummy.matrix);
+    });
+    flower.instanceMatrix.needsUpdate = true;
+    chunk.undergrowthMeshes.push(flower); chunk.meshes.push(flower); worldRoot.add(flower);
+  }
+}
+
 function loadNatureModels() {
   const treeSources = [
     { url: NATURE_MODEL_URLS.broadleaf, height: 6.8 },
@@ -788,6 +856,22 @@ function loadNatureModels() {
         console.warn('Could not prepare realistic tree model.', error);
       }
     }, undefined, (error) => console.warn('Realistic tree model failed to load; keeping fallback.', error));
+  });
+  const undergrowthSources = [
+    {key:'shrub',url:NATURE_MODEL_URLS.shrub,height:0.78},
+    {key:'fern',url:NATURE_MODEL_URLS.fern,height:0.95},
+    {key:'groundcover',url:NATURE_MODEL_URLS.groundcover,height:0.55}
+  ];
+  undergrowthSources.forEach(source => {
+    natureModelLoader.load(source.url, (gltf) => {
+      try {
+        const model = prepareNatureModel(gltf, source.height, true);
+        if (source.key === 'shrub') realisticShrubModel = model;
+        else if (source.key === 'fern') realisticFernModel = model;
+        else realisticGroundcoverModel = model;
+        refreshNatureAssetInstances();
+      } catch (error) { console.warn('Could not prepare ' + source.key + ' model.', error); }
+    }, undefined, (error) => console.warn(source.key + ' model failed to load; keeping fallback.', error));
   });
   natureModelLoader.load(NATURE_MODEL_URLS.rock, (gltf) => {
     try {
@@ -809,54 +893,45 @@ function addNatureToChunk(chunk) {
   chunk.natureAdded=true;
   const random=voxelChunkRandom(chunk.cx+271,chunk.cz-811);
   const dummy=new THREE.Object3D(),x0=chunk.cx*VOXEL_CHUNK_SIZE,z0=chunk.cz*VOXEL_CHUNK_SIZE;
-  const shrub=new THREE.InstancedMesh(shrubGeometry,shrubMaterial,14);
-  const fern=new THREE.InstancedMesh(fallbackGrassGeometry,fallbackGrassMaterial,18);
-  const flower=new THREE.InstancedMesh(new THREE.SphereGeometry(0.055,5,4),flowerMaterial,12);
   const treePlacements=[];
   const rockPlacements=[];
-  let si=0,fi=0,wi=0;
+  const shrubPlacements=[];
+  const fernPlacements=[];
+  const groundcoverPlacements=[];
   for(let i=0;i<36&&treePlacements.length<4;i++){
     const x=x0+1+random()*14,z=z0+1+random()*14;
     if(Math.abs(z-trailCenterZ(x))<3.1||voxelTerrainSlope(x,z)>0.68)continue;
-    treePlacements.push({
-      x,y:voxelTerrainHeight(x,z),z,
-      scale:0.86+random()*0.34,
-      yaw:random()*Math.PI*2,
-      variant:random()
-    });
+    treePlacements.push({x,y:voxelTerrainHeight(x,z),z,scale:0.86+random()*0.34,yaw:random()*Math.PI*2,variant:random()});
   }
-  for(let i=0;i<42&&si<14;i++){
-    const x=x0+random()*16,z=z0+random()*16;if(Math.abs(z-trailCenterZ(x))<2.1)continue;
-    const size=0.45+random()*0.65;dummy.position.set(x,voxelTerrainHeight(x,z)+size*0.52,z);
-    dummy.scale.set(size*1.2,size*0.72,size);dummy.rotation.y=random()*Math.PI*2;dummy.updateMatrix();shrub.setMatrixAt(si++,dummy.matrix);
+  for(let i=0;i<42&&shrubPlacements.length<3;i++){
+    const x=x0+random()*16,z=z0+random()*16;
+    if(Math.abs(z-trailCenterZ(x))<2.1)continue;
+    shrubPlacements.push({x,y:voxelTerrainHeight(x,z),z,scale:0.82+random()*0.45,yaw:random()*Math.PI*2});
   }
   for(let i=0;i<27&&rockPlacements.length<3;i++){
     const x=x0+random()*16,z=z0+random()*16;if(Math.abs(z-trailCenterZ(x))<2)continue;
     const size=0.22+random()*0.65;
-    rockPlacements.push({x,y:voxelTerrainHeight(x,z),z,scale:0.45+random()*0.65,
-      rx:random()*0.5,yaw:random()*Math.PI*2,rz:random()*0.4});
+    rockPlacements.push({x,y:voxelTerrainHeight(x,z),z,scale:0.45+random()*0.65,rx:random()*0.5,yaw:random()*Math.PI*2,rz:random()*0.4});
   }
-  for(let i=0;i<54&&fi<18;i++){
+  for(let i=0;i<54&&fernPlacements.length<3;i++){
     const x=x0+random()*16,z=z0+random()*16;if(Math.abs(z-trailCenterZ(x))<2)continue;
-    const size=0.8+random()*1.5;dummy.position.set(x,voxelTerrainHeight(x,z)+0.02,z);
-    dummy.scale.set(size,size*2.5,size);dummy.rotation.y=random()*Math.PI*2;dummy.updateMatrix();fern.setMatrixAt(fi++,dummy.matrix);
+    fernPlacements.push({x,y:voxelTerrainHeight(x,z),z,scale:0.8+random()*0.55,yaw:random()*Math.PI*2});
   }
-  for(let i=0;i<36&&wi<12;i++){
+  for(let i=0;i<36&&groundcoverPlacements.length<4;i++){
     const x=x0+random()*16,z=z0+random()*16;if(Math.abs(z-trailCenterZ(x))<2.3)continue;
-    dummy.position.set(x,voxelTerrainHeight(x,z)+0.16,z);dummy.scale.setScalar(0.65+random()*0.55);
-    dummy.updateMatrix();flower.setMatrixAt(wi++,dummy.matrix);
+    groundcoverPlacements.push({x,y:voxelTerrainHeight(x,z),z,scale:0.65+random()*0.45,yaw:random()*Math.PI*2});
   }
   chunk.treePlacements=treePlacements;
   chunk.rockPlacements=rockPlacements;
+  chunk.shrubPlacements=shrubPlacements;
+  chunk.fernPlacements=fernPlacements;
+  chunk.groundcoverPlacements=groundcoverPlacements;
   chunk.treeMeshes=[];
   chunk.rockMeshes=[];
+  chunk.undergrowthMeshes=[];
   addTreeModelsToChunk(chunk);
   addRockModelsToChunk(chunk);
-  shrub.count=si;fern.count=fi;flower.count=wi;
-  for(const mesh of [shrub,fern,flower]){
-    mesh.frustumCulled=true;mesh.castShadow=false;mesh.receiveShadow=false;mesh.instanceMatrix.needsUpdate=true;
-    chunk.meshes.push(mesh);worldRoot.add(mesh);
-  }
+  addUndergrowthModelsToChunk(chunk);
 }
 
 function buildVoxelChunk(cx, cz) {
