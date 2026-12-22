@@ -238,19 +238,19 @@ function createGrassTuftGeometry() {
   const positions = [], uvs = [], colors = [], indices = [];
   const bladeColors = [0x647d3c, 0x78904a, 0x526c35, 0x82964b,
     0x5c7838, 0x718844, 0x8b9950, 0x58743a, 0x6d8540];
-  for (let blade = 0; blade < 8; blade++) {
+  for (let blade = 0; blade < 14; blade++) {
     const angle = blade * 2.399963 + Math.sin(blade * 4.17) * 0.24;
     const dx = Math.cos(angle), dz = Math.sin(angle);
     const px = -dz, pz = dx;
     const base = positions.length / 3;
     const rootRadius = 0.025 + (blade % 3) * 0.022;
     const rootX = dx * rootRadius, rootZ = dz * rootRadius;
-    const height = 0.17 + ((blade * 7) % 5) * 0.027;
-    const width = 0.043 + (blade % 3) * 0.009;
+    const height = 0.24 + ((blade * 7) % 7) * 0.038;
+    const width = 0.038 + (blade % 4) * 0.008;
     const bendDirection = 0.075 + (blade % 3) * 0.025;
     const bladeColor = new THREE.Color(bladeColors[blade]);
-    for (let segment = 0; segment <= 2; segment++) {
-      const t = segment / 2;
+    for (let segment = 0; segment <= 3; segment++) {
+      const t = segment / 3;
       const bend = t * t * bendDirection;
       const sideSway = Math.sin(t * Math.PI) * ((blade % 2) ? 0.026 : -0.022);
       const centerX = rootX + dx * bend + px * sideSway;
@@ -262,7 +262,7 @@ function createGrassTuftGeometry() {
       uvs.push(0, t, 1, t);
       colors.push(bladeColor.r * shade, bladeColor.g * shade, bladeColor.b * shade);
       colors.push(bladeColor.r * shade, bladeColor.g * shade, bladeColor.b * shade);
-      if (segment < 2) {
+      if (segment < 3) {
         const v = base + segment * 2;
         indices.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
       }
@@ -344,7 +344,7 @@ let voxelGroundTextures = createPlainsGroundTextures(worldSeed ^ 0x6d2b79f5);
 const voxelTerrainMaterial = new THREE.MeshStandardMaterial({
   map: voxelGroundTextures.colorTexture,
   normalMap: voxelGroundTextures.normalTexture,
-  normalScale: new THREE.Vector2(0.68, 0.68),
+  normalScale: new THREE.Vector2(0.88, 0.88),
   roughnessMap: voxelGroundTextures.roughnessTexture,
   roughness: 1,
   vertexColors: true,
@@ -402,7 +402,7 @@ function applyPhotoGroundMap(channel, colorSpace) {
     }
     // A gentler normal strength keeps the meadow micro-detail from looking
     // embossed on mobile displays while retaining visible surface texture.
-    if (channel === 'normal') voxelTerrainMaterial.normalScale.set(0.56, 0.56);
+    if (channel === 'normal') voxelTerrainMaterial.normalScale.set(0.88, 0.88);
     voxelTerrainMaterial.needsUpdate = true;
     if (previous && previous !== texture) previous.dispose();
   }, undefined, error => {
@@ -468,7 +468,7 @@ function addMeadowGrassToChunk(chunk) {
   const material = useModel ? meadowGrassMaterial : fallbackGrassMaterial;
   // Seeded blue-noise-like placement removes the old visible 14x14 rows.
   // Mild broad density fields form irregular meadow patches without empty chunk seams.
-  const grassCount = 224;
+  const grassCount = 360;
   const grass = new THREE.InstancedMesh(geometry, material, grassCount);
   grass.name = (useModel ? 'CC0 meadow grass model · ' : 'Fallback 3D grass · ')
     + voxelChunkKey(chunk.cx, chunk.cz);
@@ -480,7 +480,7 @@ function addMeadowGrassToChunk(chunk) {
   const cellSize = 0.42;
   const grid = new Map();
   const accepted = [];
-  const minDistanceSq = 0.19;
+  const minDistanceSq = 0.105;
   let attempts = 0;
   while (accepted.length < grassCount && attempts < grassCount * 12) {
     attempts++;
@@ -491,7 +491,7 @@ function addMeadowGrassToChunk(chunk) {
     const broad = Math.sin(gx * 0.19 + Math.sin(gz * 0.11) * 1.6)
       * Math.cos(gz * 0.17 - Math.sin(gx * 0.09) * 1.3);
     const fine = Math.sin(gx * 0.43 + gz * 0.31) * Math.cos(gz * 0.37 - gx * 0.23);
-    const patchDensity = 0.78 + broad * 0.13 + fine * 0.06;
+    const patchDensity = 0.86 + broad * 0.10 + fine * 0.05;
     if (Math.abs(gz-trailCenterZ(gx))<1.9 || random() > patchDensity) continue;
     const cellX = Math.floor(localX / cellSize), cellZ = Math.floor(localZ / cellSize);
     let crowded = false;
@@ -517,8 +517,8 @@ function addMeadowGrassToChunk(chunk) {
       const slope = voxelTerrainSlope(gx, gz);
       // Meadow grass naturally thins out on steep rock faces and escarpments.
       if (slope > 0.92) continue;
-      const scale = useModel ? 1.65 + random() * 0.88 : 1.0;
-      const heightScale = useModel ? 0.68 + random() * 0.66 : 1.0;
+      const scale = useModel ? 1.95 + random() * 0.95 : 1.0;
+      const heightScale = useModel ? 0.82 + random() * 0.62 : 1.0;
       dummy.position.set(gx, voxelTerrainHeight(gx, gz) + 0.012, gz);
       dummy.scale.set(scale, scale * heightScale, scale);
       const normal = voxelTerrainNormal(gx, gz);
@@ -963,7 +963,7 @@ function buildVoxelChunk(cx, cz) {
         .lerp(rockTint, Math.min(0.94, rockBlend));
       pos.push(x, y, z);
       col.push(vertexColor.r, vertexColor.g, vertexColor.b);
-      uv.push(x / 3.2, z / 3.2);
+      uv.push(x / 1.6, z / 1.6);
     }
   }
   const row = segments + 1;
