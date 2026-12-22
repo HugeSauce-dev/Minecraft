@@ -959,7 +959,16 @@ function buildVoxelChunk(cx, cz) {
       const soilBlend = (1 - rockBlend) * THREE.MathUtils.smoothstep(slope, 0.18, 0.62) * 0.62;
       const pathDistance = Math.abs(z - trailCenterZ(x));
       const pathBlend = 1 - THREE.MathUtils.smoothstep(pathDistance, 1.15, 2.7);
-      const vertexColor = grassTint.clone().lerp(soilTint, Math.max(soilBlend, pathBlend * 0.78))
+      // Broad, low-frequency colour drift prevents the meadow from reading as
+      // one flat green sheet while keeping the texture continuous across chunks.
+      const meadowNoise = terrainNoise(x * 0.042, z * 0.042, 71) * 0.7
+        + terrainNoise(x * 0.13, z * 0.13, 73) * 0.3;
+      const meadowTint = new THREE.Color().setRGB(
+        0.93 + meadowNoise * 0.045,
+        0.96 + meadowNoise * 0.055,
+        0.87 + meadowNoise * 0.035
+      );
+      const vertexColor = meadowTint.lerp(soilTint, Math.max(soilBlend, pathBlend * 0.78))
         .lerp(rockTint, Math.min(0.94, rockBlend));
       pos.push(x, y, z);
       col.push(vertexColor.r, vertexColor.g, vertexColor.b);
